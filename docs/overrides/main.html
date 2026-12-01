@@ -1,5 +1,19 @@
 {% extends "base.html" %}
 
 {% block extrahead %}
-  <script defer data-domain="serenita.io" data-api="https://plausible.io/api/event" src="https://plausible.io/js/script.tagged-events.js"></script>
+    <!--Plausible privacy-friendly analytics-->
+    <script async src="https://plausible.io/js/pa-XO-ZPbsxNBgenIRDX5ELJ.js"></script>
+    <script>
+      window.plausible =
+        window.plausible ||
+        function () {
+          (plausible.q = plausible.q || []).push(arguments);
+        };
+      plausible.init =
+        plausible.init ||
+        function (options) {
+          plausible.o = options || {};
+        };
+      plausible.init();
+    </script>
 {% endblock %}
