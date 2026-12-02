@@ -706,7 +706,6 @@ async def test_reorg_checkpoint_invalidation(
             depth=str(depth),
             old_head_block="0x_old_head",
             new_head_block="0x_new_head",
-            execution_optimistic=False,
         )
     )
     if expected_to_invalidate:
