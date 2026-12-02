@@ -42,7 +42,6 @@ from types import TracebackType
 from typing import TYPE_CHECKING, Any, Self, cast
 
 import msgspec
-from opentelemetry import trace
 
 from observability import ErrorType
 from schemas import SchemaBeaconAPI, SchemaShared, SchemaValidator
@@ -79,7 +78,6 @@ class MultiBeaconNode:
     ):
         self.logger = logging.getLogger(self.__class__.__name__)
         self.metrics = vero.metrics
-        self.tracer = trace.get_tracer(self.__class__.__name__)
 
         self.beacon_nodes = [
             BeaconNode(
@@ -331,7 +329,6 @@ class MultiBeaconNode:
         graffiti: bytes,
         builder_config: SchemaBeaconAPI.BuilderConfig,
         randao_reveal: str,
-        signed_payload_bid: SchemaShared.SignedExecutionPayloadBid | None,
         fork: SchemaShared.Fork,
         soft_timeout: float,
     ) -> tuple[
@@ -370,14 +367,7 @@ class MultiBeaconNode:
                 for bn in beacon_nodes_to_use
             }
         elif fork == Fork.GLOAS:
-            request_body: (
-                SchemaShared.SignedExecutionPayloadBid | SchemaBeaconAPI.BuilderConfig
-            )
-            if signed_payload_bid:  # noqa: SIM108
-                request_body = signed_payload_bid
-            else:
-                request_body = builder_config
-            encoded_request_body = self._json_encoder.encode(request_body)
+            encoded_request_body = self._json_encoder.encode(builder_config)
             tasks = {
                 asyncio.create_task(
                     bn.produce_block_v4(
@@ -385,8 +375,6 @@ class MultiBeaconNode:
                         randao_reveal=randao_reveal,
                         graffiti=graffiti,
                         encoded_request_body=encoded_request_body,
-                        builder_config=builder_config,
-                        signed_payload_bid=signed_payload_bid,
                         fork=fork,
                     ),
                 )
@@ -488,7 +476,6 @@ class MultiBeaconNode:
         graffiti: bytes,
         builder_config: SchemaBeaconAPI.BuilderConfig,
         randao_reveal: str,
-        signed_payload_bid: SchemaShared.SignedExecutionPayloadBid | None,
         fork: SchemaShared.Fork,
         soft_timeout: float,
     ) -> tuple[BeaconBlock, BeaconNode, str | None]:
@@ -497,7 +484,6 @@ class MultiBeaconNode:
             graffiti=graffiti,
             builder_config=builder_config,
             randao_reveal=randao_reveal,
-            signed_payload_bid=signed_payload_bid,
             fork=fork,
             soft_timeout=soft_timeout,
         )

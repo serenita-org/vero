@@ -386,7 +386,6 @@ async def test_produce_best_block(
                 builders=[],
             ),
             randao_reveal="randao",
-            signed_payload_bid=None,
             fork=beacon_chain.current_fork,
             soft_timeout=0.1666,
         )
@@ -411,7 +410,6 @@ async def test_produce_best_block(
                     builders=[],
                 ),
                 randao_reveal="randao",
-                signed_payload_bid=None,
                 fork=beacon_chain.current_fork,
                 soft_timeout=0.1666,
             )

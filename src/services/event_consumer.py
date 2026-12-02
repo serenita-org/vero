@@ -18,12 +18,10 @@ class EventConsumerService:
     ):
         self.beacon_nodes = beacon_nodes
         self.beacon_chain = vero.beacon_chain
-        self.scheduler = vero.scheduler
         self.task_manager = vero.task_manager
 
         self.logger = logging.getLogger(self.__class__.__name__)
         self.metrics = vero.metrics
-        self.cli_args = vero.cli_args
 
         self.head_event_handlers: list[
             Callable[[SchemaBeaconAPI.HeadV2Event, str], Coroutine[Any, Any, None]]
@@ -44,16 +42,6 @@ class EventConsumerService:
                     | SchemaBeaconAPI.ProposerSlashingEvent
                 ],
                 Coroutine[Any, Any, None],
-            ]
-        ] = []
-        self.payload_attributes_event_handlers: list[
-            Callable[
-                [SchemaBeaconAPI.PayloadAttributesEvent], Coroutine[Any, Any, None]
-            ]
-        ] = []
-        self.bid_event_handlers: list[
-            Callable[
-                [SchemaBeaconAPI.ExecutionPayloadBidEvent], Coroutine[Any, Any, None]
             ]
         ] = []
 
@@ -102,24 +90,6 @@ class EventConsumerService:
         ],
     ) -> None:
         self.slashing_event_handlers.append(event_handler)
-
-    def add_payload_attributes_event_handler(
-        self,
-        event_handler: Callable[
-            [SchemaBeaconAPI.PayloadAttributesEvent],
-            Coroutine[Any, Any, None],
-        ],
-    ) -> None:
-        self.payload_attributes_event_handlers.append(event_handler)
-
-    def add_bid_event_handler(
-        self,
-        event_handler: Callable[
-            [SchemaBeaconAPI.ExecutionPayloadBidEvent],
-            Coroutine[Any, Any, None],
-        ],
-    ) -> None:
-        self.bid_event_handlers.append(event_handler)
 
     def _has_seen_event(self, event: SchemaBeaconAPI.BeaconNodeEvent) -> bool:
         key = event.dedup_key
@@ -202,24 +172,6 @@ class EventConsumerService:
                         sl_handler(event),
                         name=f"{self.__class__.__name__}.handler-{event_type}-{sl_handler.__name__}-{uuid4().hex}",
                     )
-        elif isinstance(
-            event,
-            SchemaBeaconAPI.PayloadAttributesEvent,
-        ):
-            # Forward repeats so an A -> B -> A payload attributes event sequence keeps the latest A.
-            for pa_handler in self.payload_attributes_event_handlers:
-                self.task_manager.create_task(
-                    pa_handler(event),
-                    name=f"{self.__class__.__name__}.handler-{event_type}-{pa_handler.__name__}-{uuid4().hex}",
-                )
-        elif isinstance(event, SchemaBeaconAPI.ExecutionPayloadBidEvent):
-            if not self._has_seen_event(event):
-                self.logger.debug(f"Execution payload bid event: {event}")
-                for bid_handler in self.bid_event_handlers:
-                    self.task_manager.create_task(
-                        bid_handler(event),
-                        name=f"{self.__class__.__name__}.handler-{event_type}-{bid_handler.__name__}-{uuid4().hex}",
-                    )
         else:
             raise NotImplementedError(f"Unsupported event type: {event_type}")
 
@@ -238,10 +190,6 @@ class EventConsumerService:
             "attester_slashing",
             "proposer_slashing",
         ]
-
-        if self.cli_args.enable_bid_selection:
-            topics.append("payload_attributes")
-            topics.append("execution_payload_bid")
 
         try:
             async for event in beacon_node.subscribe_to_events(topics=topics):

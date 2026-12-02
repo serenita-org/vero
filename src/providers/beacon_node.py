@@ -118,11 +118,6 @@ class BeaconNode(ApiClient):
         self.metrics.checkpoint_confirmations_c.labels(netloc=self.netloc).reset()
         self.node_version = ""
 
-        self._trace_default_request_ctx = dict(
-            netloc=self.netloc,
-            service_type=ServiceType.BEACON_NODE.value,
-        )
-
         self.json_encoder = msgspec.json.Encoder()
 
     def _fork_for_slot(self, slot: int) -> Fork:
@@ -225,7 +220,6 @@ class BeaconNode(ApiClient):
         formatted_endpoint_string_params: dict[str, str | int] | None = None,
         **kwargs: Unpack[_RequestOptions],
     ) -> tuple[bytes, str | None, ClientResponse]:
-        kwargs["raise_for_status"] = self._raise_for_status
         try:
             resp_tuple = await super().make_request(
                 method=method,
@@ -813,8 +807,6 @@ class BeaconNode(ApiClient):
         randao_reveal: str,
         graffiti: bytes,
         encoded_request_body: bytes,
-        builder_config: SchemaBeaconAPI.BuilderConfig,
-        signed_payload_bid: SchemaShared.SignedExecutionPayloadBid | None,
         fork: SchemaShared.Fork,
     ) -> tuple[SchemaBeaconAPI.ProduceBlockV4Response, ContentType, Self]:
         """Requests a beacon node to produce a valid block, which can then be signed by a validator."""
@@ -828,12 +820,6 @@ class BeaconNode(ApiClient):
         )
         if graffiti:
             params["graffiti"] = f"0x{graffiti.hex()}"
-
-        _endpoint = "/eth/v4/validator/blocks/{slot}"
-        if signed_payload_bid:
-            # use separate produceBlockV4WithBid endpoint
-            _endpoint += "/with_bid"
-            params["builder_boost_factor"] = builder_config.builder_boost_factor
 
         accept_header = (
             ContentType.JSON.value
@@ -851,7 +837,7 @@ class BeaconNode(ApiClient):
         ) as tracer_span:
             resp_bytes, content_type, resp = await self._make_request(
                 method="POST",
-                endpoint=_endpoint,
+                endpoint="/eth/v4/validator/blocks/{slot}",
                 formatted_endpoint_string_params=dict(slot=slot),
                 params=params,
                 data=encoded_request_body,
@@ -911,14 +897,6 @@ class BeaconNode(ApiClient):
                     consensus_block_value=consensus_block_value_int,
                 ),
             )
-
-            if (
-                signed_payload_bid
-                and signed_payload_bid.total_value_wei != execution_payload_value_int
-            ):
-                self.logger.warning(
-                    f"Mismatch between supplied bid and execution payload value: {signed_payload_bid.total_value_wei:,} != {execution_payload_value_int:,}"
-                )
 
             self.logger.info(
                 f"{self.netloc} returned block with"
@@ -1099,8 +1077,6 @@ class BeaconNode(ApiClient):
             chain_reorg=SchemaBeaconAPI.ChainReorgEvent,
             attester_slashing=SchemaBeaconAPI.AttesterSlashingEvent,
             proposer_slashing=SchemaBeaconAPI.ProposerSlashingEvent,
-            payload_attributes=SchemaBeaconAPI.PayloadAttributesEvent,
-            execution_payload_bid=SchemaBeaconAPI.ExecutionPayloadBidEvent,
         )
 
         async with self.client_session.get(

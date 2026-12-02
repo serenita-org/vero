@@ -375,6 +375,9 @@ def _mocked_beacon_node_endpoints(
         if re.match("/eth/v1/validator/proposer_preferences", url.raw_path):
             return _json_response()
 
+        if url.path == "/eth/v1/validator/builder_preferences":
+            return _json_response()
+
         if re.match("/eth/v1/validator/register_validator", url.raw_path):
             return _json_response()
 

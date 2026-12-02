@@ -1,15 +1,17 @@
 import asyncio
 from unittest.mock import AsyncMock
 
+import msgspec
 import pytest
+from aiointercept import aiointercept
 
 from observability import HandledRuntimeError
 from providers import BeaconChain, Keymanager, Vero
 from schemas import SchemaBeaconAPI
-from schemas.shared import Fork
+from schemas.shared import BuilderRequestAuth, Fork
 from schemas.validator import ValidatorIndexPubkey
 from services import BlockProposalService
-from tests.ssz_objects import ZERO_ROOT
+from tests.ssz_objects import BYTES_PER_BLS_SIGNATURE, ZERO_ROOT, ZERO_SIGNATURE
 
 
 @pytest.mark.parametrize(
@@ -33,6 +35,85 @@ async def test_update_duties(
 
 
 @pytest.mark.parametrize(
+    "builder_urls",
+    [["https://builder-a.example.com", "https://builder-b.example.com"]],
+    indirect=True,
+)
+async def test_gloas_proposal_with_builders(
+    block_proposal_service: BlockProposalService,
+    beacon_chain: BeaconChain,
+    beacon_node_mocks: list[aiointercept],
+    random_active_validator: ValidatorIndexPubkey,
+    builder_urls: list[str],
+    vero: Vero,
+) -> None:
+    slot = beacon_chain.current_slot + beacon_chain.SLOTS_PER_EPOCH
+    duty = SchemaBeaconAPI.ProposerDuty(
+        pubkey=random_active_validator.pubkey,
+        validator_index=str(random_active_validator.index),
+        slot=str(slot),
+    )
+    block_proposal_service.proposer_duties[slot // beacon_chain.SLOTS_PER_EPOCH].add(
+        duty
+    )
+    await block_proposal_service.multi_builder.cache_bid_request_auth_data(
+        proposer_duty=duty, signature_provider=block_proposal_service.signature_provider
+    )
+
+    existing_tasks = vero.task_manager._tasks.copy()
+    await block_proposal_service.submit_builder_preferences()
+    [submission] = vero.task_manager._tasks - existing_tasks
+    await submission
+    await block_proposal_service._produce_block(
+        slot=slot, duty=duty, randao_reveal=ZERO_SIGNATURE
+    )
+
+    beacon_node_mock = beacon_node_mocks[0]
+    [preferences_request] = [
+        request
+        for (method, url), request in beacon_node_mock.ordered_requests
+        if method == "POST" and url.path == "/eth/v1/validator/builder_preferences"
+    ]
+    [produce_request] = [
+        request
+        for (method, url), request in beacon_node_mock.ordered_requests
+        if method == "POST" and url.path == f"/eth/v4/validator/blocks/{slot}"
+    ]
+    assert preferences_request.captured_body is not None
+    assert produce_request.captured_body is not None
+    preferences = msgspec.json.decode(
+        preferences_request.captured_body,
+        type=list[SchemaBeaconAPI.BuilderPreferencesEntry],
+    )
+    config = msgspec.json.decode(
+        produce_request.captured_body, type=SchemaBeaconAPI.BuilderConfig
+    )
+
+    assert [entry.url for entry in preferences] == builder_urls
+    assert [entry.url for entry in config.builders] == builder_urls
+    assert config.min_bid == str(vero.cli_args.builder_min_bid)
+    assert config.builder_boost_factor == str(vero.cli_args.builder_boost_factor)
+    for preference, builder in zip(preferences, config.builders, strict=True):
+        assert preference.proposer_pubkey == duty.pubkey
+        assert preference.max_execution_payment == str(
+            vero.cli_args.builder_max_execution_payment
+        )
+        assert preference.auth.message == BuilderRequestAuth(
+            data="0x" + preference.url.removeprefix("https://").encode("ascii").hex(),
+            slot=duty.slot,
+        )
+        assert (
+            len(bytes.fromhex(preference.auth.signature.removeprefix("0x")))
+            == BYTES_PER_BLS_SIGNATURE
+        )
+        assert builder.auth == preference.auth
+        assert builder.max_execution_payment == preference.max_execution_payment
+        assert builder.min_bid == config.min_bid
+        assert builder.builder_boost_factor == config.builder_boost_factor
+
+
+@pytest.mark.parametrize("fork", [pytest.param(Fork.FULU, id="Fulu")], indirect=True)
+@pytest.mark.parametrize(
     "enable_keymanager_api",
     [
         pytest.param(False, id="signature_provider: RemoteSigner"),
@@ -42,13 +123,30 @@ async def test_update_duties(
 )
 async def test_prepare_beacon_proposer(
     block_proposal_service: BlockProposalService,
-    enable_keymanager_api: bool,
-    caplog: pytest.LogCaptureFixture,
+    beacon_node_mocks: list[aiointercept],
+    fork: Fork,
+    validators: list[ValidatorIndexPubkey],
+    vero: Vero,
 ) -> None:
-    # This test just checks that no exception is thrown
     await block_proposal_service.prepare_beacon_proposer()
 
+    [request] = [
+        request
+        for (method, url), request in beacon_node_mocks[0].ordered_requests
+        if method == "POST" and url.path == "/eth/v1/validator/prepare_beacon_proposer"
+    ]
+    assert request.captured_body is not None
+    preparations = msgspec.json.decode(request.captured_body)
+    assert len(preparations) == len(validators)
+    expected_fee_recipients = {
+        str(validator.index): vero.cli_args.fee_recipient for validator in validators
+    }
+    assert {
+        entry["validator_index"]: entry["fee_recipient"] for entry in preparations
+    } == expected_fee_recipients
 
+
+@pytest.mark.parametrize("fork", [pytest.param(Fork.FULU, id="Fulu")], indirect=True)
 @pytest.mark.parametrize(
     "enable_keymanager_api",
     [
@@ -57,16 +155,47 @@ async def test_prepare_beacon_proposer(
     ],
     indirect=True,
 )
+@pytest.mark.parametrize(
+    argnames="cli_args",
+    argvalues=[
+        pytest.param(
+            {
+                "use_external_builder": True,
+            },
+        ),
+    ],
+    indirect=True,
+)
 async def test_register_validators(
     block_proposal_service: BlockProposalService,
     beacon_chain: BeaconChain,
-    enable_keymanager_api: bool,
-    caplog: pytest.LogCaptureFixture,
+    beacon_node_mocks: list[aiointercept],
+    fork: Fork,
+    random_active_validator: ValidatorIndexPubkey,
+    vero: Vero,
 ) -> None:
-    # This test just checks that no exception is thrown
-    await block_proposal_service.register_validators(
-        current_slot=beacon_chain.current_slot
+    # Use the slot assigned to this validator's registration batch.
+    slot = (
+        beacon_chain.current_epoch * beacon_chain.SLOTS_PER_EPOCH
+        + random_active_validator.index
     )
+    await block_proposal_service.register_validators(current_slot=slot)
+
+    [request] = [
+        request
+        for (method, url), request in beacon_node_mocks[0].ordered_requests
+        if method == "POST" and url.path == "/eth/v1/validator/register_validator"
+    ]
+    assert request.captured_body is not None
+    [registration] = msgspec.json.decode(request.captured_body)
+    message = registration["message"]
+    assert message["pubkey"] == random_active_validator.pubkey
+    assert message["fee_recipient"] == vero.cli_args.fee_recipient
+    assert message["gas_limit"] == str(vero.cli_args.gas_limit)
+    assert int(message["timestamp"]) > 0
+    signature = registration["signature"]
+    assert signature.startswith("0x")
+    assert len(bytes.fromhex(signature[2:])) == BYTES_PER_BLS_SIGNATURE
 
 
 @pytest.mark.parametrize(

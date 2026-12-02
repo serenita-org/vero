@@ -138,7 +138,7 @@ ___
 
 #### `--builder-urls`
 
-A comma-separated list of external builder URLs to contact directly for bids, e.g. `https://builder-a.com,https://builder-b.net`.
+A comma-separated list of external builder URLs that connected beacon nodes contact for bids, e.g. `https://builder-a.com,https://builder-b.net`.
 ___
 
 #### `--builder-boost-factor`
@@ -161,20 +161,6 @@ ___
 
 The maximum allowed value of a trusted payment from an external builder bid.
 In GWei. Defaults to `0`.
-<!--
-___
-
-#### `--builder-bid-request-timeout`
-
-The maximum amount of time into the slot that Vero will wait for a bid from
-external builders. In milliseconds. Defaults to `500`.
-___
-
-#### `--disable-bid-selection`
-
-Disables Vero's own bid selection as well as all direct communication
-with builders, leaving that workload to the connected beacon node(s).
--->
 ___
 
 #### `--enable-doppelganger-detection`

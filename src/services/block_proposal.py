@@ -3,7 +3,7 @@ import contextlib
 import time
 from collections import defaultdict
 from types import TracebackType
-from typing import TYPE_CHECKING, Self, Unpack
+from typing import Self, Unpack
 
 from opentelemetry import trace
 from opentelemetry.trace import (
@@ -13,7 +13,7 @@ from opentelemetry.trace import (
 )
 
 from observability import ErrorType, HandledRuntimeError
-from providers import BeaconNode, BidSelector, MultiBuilder
+from providers import BeaconNode, MultiBuilder
 from providers._headers import ContentType
 from schemas import SchemaBeaconAPI, SchemaRemoteSigner, SchemaShared
 from services.validator_duty_service import (
@@ -26,9 +26,6 @@ from spec.slot_components import get_slot_component_duration_ms
 from spec.ssz import ExecutionPayloadEnvelope, SSZObject
 from spec.utils import encode_graffiti
 
-if TYPE_CHECKING:
-    from providers.builder import Builder
-
 # BUILDER_INDEX_SELF_BUILD = UINT64_MAX
 BUILDER_INDEX_SELF_BUILD = 2**64 - 1
 
@@ -38,9 +35,6 @@ class BlockProposalService(ValidatorDutyService):
         super().__init__(**kwargs)
 
         self.multi_builder = MultiBuilder(vero=self.vero)
-        self.bid_selector = BidSelector(
-            multi_builder=self.multi_builder, vero=self.vero
-        )
 
         # Block production API requests "soft" time out half-way into the
         # pre-Gloas attestation deadline (e.g. 2s for Ethereum, 0.83s for Gnosis Chain).
@@ -96,10 +90,6 @@ class BlockProposalService(ValidatorDutyService):
             )
         except Exception as e:
             self.logger.warning(f"Failed to cache duties: {e}")
-
-        await self.multi_builder.__aexit__(
-            exc_type=exc_type, exc_val=exc_val, exc_tb=exc_tb
-        )
 
     @property
     def next_duty_slot(self) -> int | None:
@@ -178,12 +168,7 @@ class BlockProposalService(ValidatorDutyService):
             ):
                 self.task_manager.create_task(coro)
 
-            # Pre-establish connections to builders
-            # to avoid tcp+tls handshake overhead on the get-bid request
-            await self.multi_builder.warm_connections()
-
         self.task_manager.create_task(self.register_validators(current_slot=slot))
-        self.bid_selector.prune(finished_proposal_slot=slot)
         self.multi_builder.prune(finished_proposal_slot=slot)
 
         # At the start of every epoch, update duties
@@ -256,17 +241,17 @@ class BlockProposalService(ValidatorDutyService):
                 self.logger.info(
                     f"Upcoming block proposal duty at slot {duty.slot} for validator {duty.validator_index}",
                 )
-                self.bid_selector.proposal_slots.add(int(duty.slot))
 
-            await asyncio.gather(
-                *(
-                    self.multi_builder.cache_bid_request_auth_data(
-                        proposer_duty=duty,
-                        signature_provider=self.signature_provider,
+            if epoch >= self.beacon_chain.GLOAS_FORK_EPOCH:
+                await asyncio.gather(
+                    *(
+                        self.multi_builder.cache_bid_request_auth_data(
+                            proposer_duty=duty,
+                            signature_provider=self.signature_provider,
+                        )
+                        for duty in self.proposer_duties[epoch]
                     )
-                    for duty in self.proposer_duties[epoch]
                 )
-            )
 
             self.logger.debug(
                 f"Updated duties for epoch {epoch} -> {len(self.proposer_duties[epoch])}",
@@ -404,52 +389,28 @@ class BlockProposalService(ValidatorDutyService):
                 # Pre-Gloas proposal, not submitting preferences
                 continue
 
-            _fork_info = self.beacon_chain.get_fork_info(
-                slot=self.beacon_chain.SLOTS_PER_EPOCH * epoch
-            )
             for duty in proposer_duties:
                 if int(duty.slot) < current_slot:
                     continue
 
-                if self.cli_args.enable_bid_selection:
-                    # Submit directly to builders
-                    self.task_manager.create_task(
-                        self.multi_builder.submit_builder_preferences(
-                            slot=int(duty.slot),
-                            proposer_pubkey=duty.pubkey,
-                            fork=SchemaShared.Fork.GLOAS,
-                        )
+                builder_preferences = (
+                    self.multi_builder.get_builder_preferences_entries(
+                        slot=int(duty.slot),
+                        proposer_pubkey=duty.pubkey,
+                        max_exec_payment=str(
+                            self.cli_args.builder_max_execution_payment
+                        ),
                     )
-                else:
-                    # Submit via beacon nodes
-                    builder_preferences = []
-                    max_exec_payment = str(self.cli_args.builder_max_execution_payment)
-                    for builder in self.multi_builder.builders:
-                        try:
-                            builder_auth = builder.get_signed_builder_request_auth(
-                                slot=int(duty.slot), proposer_pubkey=duty.pubkey
-                            )
-                        except KeyError as e:
-                            self.logger.warning(f"{e!r}")
-                            continue
+                )
+                if not builder_preferences:
+                    continue
 
-                        builder_preferences.append(
-                            SchemaBeaconAPI.BuilderPreferencesEntry(
-                                proposer_pubkey=duty.pubkey,
-                                url=str(builder.base_url),
-                                auth=builder_auth,
-                                max_execution_payment=max_exec_payment,
-                            )
-                        )
-                    if not builder_preferences:
-                        continue
-
-                    self.task_manager.create_task(
-                        self.multi_beacon_node.submit_builder_preferences(
-                            builder_preferences=builder_preferences,
-                            fork=SchemaShared.Fork.GLOAS,
-                        )
+                self.task_manager.create_task(
+                    self.multi_beacon_node.submit_builder_preferences(
+                        builder_preferences=builder_preferences,
+                        fork=SchemaShared.Fork.GLOAS,
                     )
+                )
 
                 self.logger.info(f"Submitted builder preferences for slot {duty.slot}")
 
@@ -596,7 +557,6 @@ class BlockProposalService(ValidatorDutyService):
         slot: int,
         duty: SchemaBeaconAPI.ProposerDuty,
         randao_reveal: str,
-        signed_payload_bid: SchemaShared.SignedExecutionPayloadBid | None,
     ) -> tuple[
         BeaconBlock, SchemaRemoteSigner.BeaconBlockHeader, BeaconNode, str | None
     ]:
@@ -614,32 +574,20 @@ class BlockProposalService(ValidatorDutyService):
                     )
                     graffiti = encode_graffiti(kmgr_graffiti_str)
 
+            fork = self.beacon_chain.current_fork
             # TODO [Gloas] keymgr overrides for all these
             builder_config = SchemaBeaconAPI.BuilderConfig(
                 min_bid=str(self.cli_args.builder_min_bid),
                 builder_boost_factor=str(self.cli_args.builder_boost_factor),
                 builders=[],
             )
-            for builder in self.multi_builder.builders:
-                try:
-                    builder_auth = builder.get_signed_builder_request_auth(
-                        slot=slot, proposer_pubkey=duty.pubkey
-                    )
-                except KeyError as e:
-                    self.logger.warning(f"{e!r}")
-                    continue
-
-                builder_config.builders.append(
-                    SchemaBeaconAPI.BuilderEntry(
-                        url=str(builder.base_url),
-                        auth=builder_auth,
-                        builder_pubkeys=[],
-                        max_execution_payment=str(
-                            self.cli_args.builder_max_execution_payment
-                        ),
-                        min_bid=str(self.cli_args.builder_min_bid),
-                        builder_boost_factor=str(self.cli_args.builder_boost_factor),
-                    )
+            if fork == SchemaShared.Fork.GLOAS:
+                builder_config.builders = self.multi_builder.get_builder_entries(
+                    slot=slot,
+                    proposer_pubkey=duty.pubkey,
+                    max_exec_payment=str(self.cli_args.builder_max_execution_payment),
+                    min_bid=builder_config.min_bid,
+                    builder_boost_factor=builder_config.builder_boost_factor,
                 )
 
             try:
@@ -657,8 +605,7 @@ class BlockProposalService(ValidatorDutyService):
                     graffiti=graffiti,
                     builder_config=builder_config,
                     randao_reveal=randao_reveal,
-                    signed_payload_bid=signed_payload_bid,
-                    fork=self.beacon_chain.current_fork,
+                    fork=fork,
                     soft_timeout=soft_timeout,
                 )
             except Exception as e:
@@ -718,7 +665,6 @@ class BlockProposalService(ValidatorDutyService):
         signature: str,
         block_contents_or_blinded_block: BeaconBlock,
         header_builder_url: str | None,
-        selected_builder: "Builder | None",
     ) -> None:
         self.logger.info(f"Publishing block for slot {slot}")
         self.metrics.duty_submission_time_h.labels(
@@ -740,23 +686,12 @@ class BlockProposalService(ValidatorDutyService):
                     content_type = ContentType.OCTET_STREAM
 
                 if not block_contents_or_blinded_block.blinded:
-                    publish_coros = [
-                        self.multi_beacon_node.publish_block_v2(
-                            fork=fork,
-                            data=encoded,
-                            header_builder_url=header_builder_url,
-                            content_type=content_type,
-                        )
-                    ]
-                    if selected_builder:
-                        publish_coros.append(
-                            selected_builder.submit_signed_beacon_block(
-                                fork=fork,
-                                data=encoded,
-                                content_type=content_type,
-                            )
-                        )
-                    await asyncio.gather(*publish_coros)
+                    await self.multi_beacon_node.publish_block_v2(
+                        fork=fork,
+                        data=encoded,
+                        header_builder_url=header_builder_url,
+                        content_type=content_type,
+                    )
                 else:
                     await self.multi_beacon_node.publish_blinded_block_v2(
                         fork=fork,
@@ -910,12 +845,6 @@ class BlockProposalService(ValidatorDutyService):
         ):
             randao_reveal = await self._get_randao_reveal(slot=slot, pubkey=duty.pubkey)
 
-            selected_builder, selected_bid = None, None
-            if self.beacon_chain.current_fork == SchemaShared.Fork.GLOAS:
-                selected_builder, selected_bid = await self.bid_selector.get_best_bid(
-                    slot=slot, proposer_duty=duty
-                )
-
             (
                 block_contents_or_blinded_block,
                 block_header,
@@ -925,7 +854,6 @@ class BlockProposalService(ValidatorDutyService):
                 slot=slot,
                 duty=duty,
                 randao_reveal=randao_reveal,
-                signed_payload_bid=selected_bid,
             )
             fork = block_contents_or_blinded_block.fork
             signature = await self._sign_block(
@@ -942,7 +870,6 @@ class BlockProposalService(ValidatorDutyService):
                     signature=signature,
                     block_contents_or_blinded_block=block_contents_or_blinded_block,
                     header_builder_url=header_builder_url,
-                    selected_builder=selected_builder,
                 )
             )
             publish_tasks = [block_publication_task]
