@@ -34,7 +34,6 @@ from schemas import (
     SchemaShared,
     SchemaValidator,
 )
-from schemas.beacon_api import is_optimistic
 from schemas.shared import Fork
 from spec import (
     Attestation,
@@ -249,11 +248,9 @@ class BeaconNode(ApiClient):
             return resp_tuple
 
     def _raise_if_optimistic(
-        self,
-        response: SchemaBeaconAPI.ExecutionOptimisticResponse
-        | SchemaBeaconAPI.BeaconNodeEvent,
+        self, response: SchemaBeaconAPI.ExecutionOptimisticResponse
     ) -> None:
-        if is_optimistic(response):
+        if response.is_optimistic:
             raise ValueError(f"Execution optimistic on {self.netloc}")
 
     async def get_spec(self) -> SpecGloas | None:
@@ -1189,9 +1186,25 @@ class BeaconNode(ApiClient):
                     event_data[0].split("data:")[1], type=event_struct
                 )
 
-                if is_optimistic(event):
-                    raise ValueError(
-                        f"[{self.netloc}] Execution optimistic for event: {event}"
-                    )
+                if isinstance(event, SchemaBeaconAPI.HeadV2Event):
+                    if event.data.payload_status == "full":
+                        # Some CL clients emit optimistic full head events during normal
+                        # operation.
+                        #
+                        # Specifically, Grandine emits:
+                        # 1) empty non-optimistic head event
+                        # 2) full optimistic head event
+                        # 3) full non-optimistic head event
+                        #
+                        # (most CL clients only emit 1 and 3)
+                        #
+                        # Vero only really cares about the initial empty head event
+                        # anyway, so we can ignore these without raising if
+                        # the full event is optimistic.
+                        continue
+                    elif event.data.execution_optimistic:
+                        raise ValueError(
+                            f"[{self.netloc}] Execution optimistic for event: {event}"
+                        )
 
                 yield event

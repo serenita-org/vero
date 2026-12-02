@@ -24,6 +24,10 @@ from schemas.shared import (
 class ExecutionOptimisticResponse(msgspec.Struct):
     execution_optimistic: bool
 
+    @property
+    def is_optimistic(self) -> bool:
+        return self.execution_optimistic
+
 
 class ValidatorStatus(Enum):
     PENDING_INITIALIZED = "pending_initialized"
@@ -259,7 +263,7 @@ class ExecutionPayloadAvailableEvent(BeaconNodeEvent):
         return "epa " + self.block_root
 
 
-class ChainReorgEvent(BeaconNodeEvent, ExecutionOptimisticResponse):
+class ChainReorgEvent(BeaconNodeEvent):
     slot: str
     depth: str
     old_head_block: str
@@ -330,12 +334,3 @@ class PayloadAttributesEvent(BeaconNodeEvent, PayloadAttributes):
     @property
     def dedup_key(self) -> Hashable:
         raise NotImplementedError
-
-
-def is_optimistic(obj: ExecutionOptimisticResponse | BeaconNodeEvent) -> bool:
-    if isinstance(obj, ExecutionOptimisticResponse):
-        return obj.execution_optimistic
-    if isinstance(obj, HeadV2Event):
-        return obj.data.execution_optimistic
-
-    return False

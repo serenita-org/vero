@@ -55,7 +55,6 @@ def event_consumer(
         ),
         pytest.param(
             SchemaBeaconAPI.ChainReorgEvent(
-                execution_optimistic=False,
                 slot="10000",
                 depth="2",
                 old_head_block="0xoldhead",
