@@ -10,15 +10,11 @@ https://docs.nodereal.io/reference/eventstream
 
 from collections.abc import Hashable
 from enum import Enum
-from typing import Any, Self
+from typing import Self
 
 import msgspec
 
-from schemas.shared import (
-    Fork,
-    SignedBuilderRequestAuth,
-    SignedExecutionPayloadBid,
-)
+from schemas.shared import Fork, SignedBuilderRequestAuth
 
 
 class ExecutionOptimisticResponse(msgspec.Struct):
@@ -107,9 +103,6 @@ class AttesterDuty(msgspec.Struct, frozen=True):
     committees_at_slot: str
     validator_committee_index: str
     slot: str
-
-    def to_dict(self) -> dict[str, str]:
-        return {f: getattr(self, f) for f in self.__struct_fields__}
 
 
 class AttesterDutyWithSelectionProof(AttesterDuty, frozen=True):
@@ -210,11 +203,6 @@ class ProduceBlockV4Response(msgspec.Struct):
     data: bytes
 
 
-class GetExecutionPayloadEnvelopeResponse(msgspec.Struct):
-    version: Fork
-    data: bytes
-
-
 # Liveness endpoint
 class ValidatorLiveness(msgspec.Struct):
     index: str
@@ -306,31 +294,3 @@ class ProposerSlashingEvent(BeaconNodeEvent):
     @property
     def dedup_key(self) -> Hashable:
         return "prop_slash " + self.signed_header_1.message.proposer_index
-
-
-class ExecutionPayloadBidEvent(BeaconNodeEvent):
-    version: Fork
-    data: SignedExecutionPayloadBid
-
-    @property
-    def dedup_key(self) -> Hashable:
-        return "bid " + self.data.message.block_hash + self.data.message.value
-
-
-class PayloadAttributesData(msgspec.Struct):
-    proposer_index: str
-    proposal_slot: str
-    parent_block_root: str
-    parent_block_hash: str
-    payload_attributes: dict[str, Any]
-
-
-class PayloadAttributes(msgspec.Struct):
-    version: Fork
-    data: PayloadAttributesData
-
-
-class PayloadAttributesEvent(BeaconNodeEvent, PayloadAttributes):
-    @property
-    def dedup_key(self) -> Hashable:
-        raise NotImplementedError

@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 from schemas import SchemaRemoteSigner, SchemaShared
 from spec._ascii import GLOAS as GLOAS_ASCII_ART
-from spec.base import Genesis, SpecGloas, Version
+from spec.base import Genesis, SpecGloas
+from spec.constants import FAR_FUTURE_EPOCH
 from tasks import TaskManager
 
 if TYPE_CHECKING:
@@ -35,21 +36,18 @@ class BeaconChain:
         self.SLOT_DURATION_MS = int(spec.SLOT_DURATION_MS)
 
         self.ELECTRA_FORK_EPOCH = int(spec.ELECTRA_FORK_EPOCH)
-        self.ELECTRA_FORK_VERSION = spec.ELECTRA_FORK_VERSION
         self.ELECTRA_FORK = SchemaRemoteSigner.Fork(
             previous_version=spec.DENEB_FORK_VERSION.to_obj(),
             current_version=spec.ELECTRA_FORK_VERSION.to_obj(),
             epoch=str(self.ELECTRA_FORK_EPOCH),
         )
         self.FULU_FORK_EPOCH = int(spec.FULU_FORK_EPOCH)
-        self.FULU_FORK_VERSION = spec.FULU_FORK_VERSION
         self.FULU_FORK = SchemaRemoteSigner.Fork(
             previous_version=spec.ELECTRA_FORK_VERSION.to_obj(),
             current_version=spec.FULU_FORK_VERSION.to_obj(),
             epoch=str(self.FULU_FORK_EPOCH),
         )
         self.GLOAS_FORK_EPOCH = int(spec.GLOAS_FORK_EPOCH)
-        self.GLOAS_FORK_VERSION = spec.GLOAS_FORK_VERSION
         self.GLOAS_FORK = SchemaRemoteSigner.Fork(
             previous_version=spec.FULU_FORK_VERSION.to_obj(),
             current_version=spec.GLOAS_FORK_VERSION.to_obj(),
@@ -88,19 +86,9 @@ class BeaconChain:
             genesis_validators_root=self.genesis_validators_root,
         )
 
-    def get_fork_version(self, slot: int) -> Version:
-        slot_epoch = slot // self.SLOTS_PER_EPOCH
-
-        if slot_epoch >= self.GLOAS_FORK_EPOCH:
-            return self.GLOAS_FORK_VERSION
-        if slot_epoch >= self.FULU_FORK_EPOCH:
-            return self.FULU_FORK_VERSION
-        if slot_epoch >= self.ELECTRA_FORK_EPOCH:
-            return self.ELECTRA_FORK_VERSION
-        raise NotImplementedError(f"Unsupported fork for epoch {slot_epoch}")
-
     def _log_fork_readiness(self) -> None:
-        self.logger.info(f"Ready for Gloas at epoch {self.GLOAS_FORK_EPOCH}")
+        if self.GLOAS_FORK_EPOCH != FAR_FUTURE_EPOCH:
+            self.logger.info(f"Ready for Gloas at epoch {self.GLOAS_FORK_EPOCH}")
 
     def start_slot_ticker(self) -> None:
         self.task_manager.create_task(self.on_new_slot())

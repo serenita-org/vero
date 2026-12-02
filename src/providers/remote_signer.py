@@ -110,11 +110,6 @@ class RemoteSigner(SignatureProvider):
             USER_AGENT: f"{get_service_name()}/{get_service_version()}",
         }
 
-        self._trace_default_request_ctx = dict(
-            netloc=self.netloc,
-            service_type=ServiceType.REMOTE_SIGNER.value,
-        )
-
         # web3signer defaults to 20 vertx workers for handling signing requests
         # Using 2 aiohttp ClientSessions here - one for lower priority
         # signing requests like selection proofs, aggregations.

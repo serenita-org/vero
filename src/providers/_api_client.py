@@ -11,20 +11,10 @@ from yarl import URL
 from observability import Metrics, get_service_name, get_service_version
 from observability.api_client import RequestLatency, ServiceType
 from providers._headers import ContentType
+from providers._response import raise_for_response_size
 
 _MAX_OK_RESPONSE_BYTES = 64 * 2**20  # 64 MiB
 _MAX_ERROR_RESPONSE_BYTES = 1 * 2**20  # 1 MiB
-
-
-def raise_for_response_size(
-    response: aiohttp.ClientResponse,
-    max_bytes: int,
-) -> None:
-    if response.content_length is not None and response.content_length > max_bytes:
-        raise ValueError(
-            f"Response body too large for {response.request_info.url}: "
-            f"{response.content_length} bytes exceeds limit of {max_bytes} bytes",
-        )
 
 
 class ApiClient:
@@ -104,8 +94,7 @@ class ApiClient:
             kwargs["trace_request_ctx"] = dict(path=endpoint)
             endpoint = endpoint.format(**formatted_endpoint_string_params)
 
-        if "raise_for_status" not in kwargs:
-            kwargs["raise_for_status"] = self._raise_for_status
+        kwargs["raise_for_status"] = self._raise_for_status
 
         self.logger.debug("%s %s%s", method, self.netloc, endpoint)
         async with self.client_session.request(

@@ -20,7 +20,6 @@ from providers import (
     SignatureProvider,
     DutyCache,
     Vero,
-    MultiBuilder,
 )
 from schemas import SchemaBeaconAPI, SchemaKeymanagerAPI
 from schemas.shared import Fork
@@ -36,8 +35,6 @@ from tests.mock_api.base import (
     beacon_node_urls,
     beacon_node_urls_proposal,
     beacon_nodes_by_name,
-    builder_mocks,
-    builder_urls,
     proposal_beacon_node_mocks,
 )
 from tests.mock_api.beacon_node import *
@@ -70,6 +67,12 @@ def enable_keymanager_api(request: pytest.FixtureRequest) -> bool:
 
 
 @pytest.fixture
+def builder_urls(request: pytest.FixtureRequest) -> list[str]:
+    urls: list[str] = getattr(request, "param", [])
+    return urls
+
+
+@pytest.fixture
 def cli_args(
     remote_signer_url: str,
     beacon_node_urls: list[str],
@@ -85,7 +88,7 @@ def cli_args(
     attestation_consensus_threshold = indirect_params.get(
         "attestation_consensus_threshold", None
     )
-    builder_urls = indirect_params.get("builder_urls", builder_urls)
+    use_external_builder = indirect_params.get("use_external_builder", False)
     ignore_spec_mismatch = indirect_params.get("ignore_spec_mismatch", False)
     force_json_wire_format = indirect_params.get("force_json_wire_format", False)
 
@@ -102,13 +105,11 @@ def cli_args(
         data_dir=str(tmp_path),
         graffiti=encode_graffiti("graffiti-in-pytest"),
         gas_limit=30_000_000,
-        use_external_builder=False,
+        use_external_builder=use_external_builder,
         builder_urls=builder_urls,
         builder_boost_factor=90,
         builder_min_bid=0,
         builder_max_execution_payment=123,
-        builder_bid_request_timeout=10,
-        enable_bid_selection=True,
         enable_doppelganger_detection=False,
         enable_keymanager_api=enable_keymanager_api,
         keymanager_api_token_file_path=tmp_path / "keymanager-api-token.txt",
@@ -291,15 +292,6 @@ async def multi_beacon_node_with_mocked_endpoints(
     multi_beacon_node: MultiBeaconNode,
 ) -> MultiBeaconNode:
     return multi_beacon_node
-
-
-@pytest.fixture
-async def multi_builder(
-    vero: Vero,
-    request: pytest.FixtureRequest,
-) -> AsyncGenerator[MultiBuilder, None]:
-    async with MultiBuilder(vero=vero) as mbn:
-        yield mbn
 
 
 @pytest.fixture
