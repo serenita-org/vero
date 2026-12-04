@@ -42,10 +42,9 @@ We'd like to acknowledge the work of all teams that helped shape Vero, including
 
 - Ethereum and Gnosis Chain client teams, researchers and everyone else
   working on these public goods
-- [@protolambda](https://github.com/protolambda) and his [Python SSZ implementation](https://github.com/protolambda/remerkleable)
 - [Kurtosis](https://github.com/kurtosis-tech/kurtosis)
   and their contributions to
   [ethereum-package](https://github.com/ethpandaops/ethereum-package)
 - The EF DevOps team and their continued work on amazing tooling like
   [ethereum-package](https://github.com/ethpandaops/ethereum-package)
-  which helped thoroughly test Vero before launching it on testnet
+  which helps to continuously and thoroughly test Vero ahead of network upgrades
