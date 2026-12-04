@@ -1,19 +1,16 @@
-"""These test the additional behavior of MultiBeaconNode (vs the simple BeaconNode)
-when multiple beacon nodes are provided to it. That includes:
-- requesting blocks from all beacon nodes and returning the best one
-"""
-
 import asyncio
 import re
+from dataclasses import dataclass
 from functools import partial
-from typing import Any, TypedDict
 
 import pytest
+from aiohttp.hdrs import CONTENT_TYPE
 from aiohttp.web_exceptions import HTTPRequestTimeout
 from aiointercept import CallbackResult, aiointercept
 
-from providers import BeaconChain, MultiBeaconNode
+from providers import MultiBeaconNode
 from providers._headers import (
+    ETH_BUILDER_URL,
     ETH_CONSENSUS_BLOCK_VALUE,
     ETH_CONSENSUS_VERSION,
     ETH_EXECUTION_PAYLOAD_INCLUDED,
@@ -21,395 +18,162 @@ from providers._headers import (
     ContentType,
 )
 from schemas import SchemaBeaconAPI, SchemaShared
+from tests.ssz_objects import make_block_gloas
 
 
-class BeaconNodeResponse(TypedDict):
-    response: SchemaBeaconAPI.ProduceBlockV4Response | None
-    exception: Exception | None
-    delay: float | int
+@dataclass(frozen=True)
+class BlockResponse:
+    execution_value: str = "100"
+    consensus_value: str = "50"
+    delay: float = 0
+    slot: int | None = 1  # None sends an empty SSZ body
 
 
-class BeaconNodeResponseSequence(TypedDict):
-    node_name: str
-    responses: list[BeaconNodeResponse]
-
-
+@pytest.mark.parametrize("beacon_node_mocks", [3], indirect=True)
 @pytest.mark.parametrize(
-    argnames=("bn_response_sequences", "best_bn_name", "returned_block_value"),
-    argvalues=[
+    ("responses", "soft_timeout", "expected_node", "expected_value"),
+    [
         pytest.param(
-            [
-                dict(
-                    node_name="a",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=SchemaBeaconAPI.ProduceBlockV4Response(
-                                version=SchemaShared.Fork.GLOAS,
-                                execution_payload_included=False,
-                                execution_payload_value=str(100),
-                                consensus_block_value=str(50),
-                                builder_url=None,
-                                data=b"",
-                            ),
-                            exception=None,
-                            delay=0,
-                        ),
-                    ],
-                ),
-                dict(
-                    node_name="b",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=SchemaBeaconAPI.ProduceBlockV4Response(
-                                version=SchemaShared.Fork.GLOAS,
-                                execution_payload_included=False,
-                                execution_payload_value=str(150),
-                                consensus_block_value=str(50),
-                                builder_url=None,
-                                data=b"",
-                            ),
-                            exception=None,
-                            delay=0,
-                        ),
-                    ],
-                ),
-                dict(
-                    node_name="c",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=SchemaBeaconAPI.ProduceBlockV4Response(
-                                version=SchemaShared.Fork.GLOAS,
-                                execution_payload_included=False,
-                                execution_payload_value=str(120),
-                                consensus_block_value=str(50),
-                                builder_url=None,
-                                data=b"",
-                            ),
-                            exception=None,
-                            delay=0,
-                        ),
-                    ],
-                ),
-            ],
+            {
+                "a": BlockResponse(),
+                "b": BlockResponse("140", "60"),
+                "c": BlockResponse("160", "30"),
+            },
+            0.2,
             "b",
             200,
-            id="Happy path - blocks returned from all beacon nodes",
+            id="highest-combined-value",
         ),
         pytest.param(
-            [
-                dict(
-                    node_name="a",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=SchemaBeaconAPI.ProduceBlockV4Response(
-                                version=SchemaShared.Fork.GLOAS,
-                                execution_payload_included=False,
-                                execution_payload_value=str(100),
-                                consensus_block_value=str(50),
-                                builder_url=None,
-                                data=b"",
-                            ),
-                            exception=None,
-                            delay=0,
-                        ),
-                    ],
-                ),
-                dict(
-                    node_name="b",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=SchemaBeaconAPI.ProduceBlockV4Response(
-                                version=SchemaShared.Fork.GLOAS,
-                                execution_payload_included=False,
-                                execution_payload_value=str(150),
-                                consensus_block_value=str(50),
-                                builder_url=None,
-                                data=b"",
-                            ),
-                            exception=None,
-                            delay=0,
-                        ),
-                    ],
-                ),
-                dict(
-                    node_name="c",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=None,
-                            exception=HTTPRequestTimeout(),
-                            delay=0,
-                        ),
-                    ],
-                ),
-            ],
+            {"a": BlockResponse(), "b": BlockResponse("150"), "c": None},
+            0.2,
             "b",
             200,
-            id="2/3 blocks returned, 1 request timeout",
+            id="one-failed-request",
         ),
         pytest.param(
-            [
-                dict(
-                    node_name="a",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=SchemaBeaconAPI.ProduceBlockV4Response(
-                                version=SchemaShared.Fork.GLOAS,
-                                execution_payload_included=False,
-                                execution_payload_value=str(100),
-                                consensus_block_value=str(50),
-                                builder_url=None,
-                                data=b"",
-                            ),
-                            exception=None,
-                            delay=0,
-                        ),
-                    ],
-                ),
-                dict(
-                    node_name="b",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=None,
-                            exception=HTTPRequestTimeout(),
-                            delay=0,
-                        ),
-                    ],
-                ),
-                dict(
-                    node_name="c",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=None,
-                            exception=HTTPRequestTimeout(),
-                            delay=0,
-                        ),
-                    ],
-                ),
-            ],
+            {"a": BlockResponse(), "b": None, "c": None},
+            0.2,
             "a",
             150,
-            id="1/3 blocks returned, 2 requests time out",
+            id="two-failed-requests",
         ),
         pytest.param(
-            [
-                dict(
-                    node_name="a",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=None,
-                            exception=HTTPRequestTimeout(),
-                            delay=0,
-                        ),
-                    ],
-                ),
-                dict(
-                    node_name="b",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=None,
-                            exception=HTTPRequestTimeout(),
-                            delay=0,
-                        ),
-                    ],
-                ),
-                dict(
-                    node_name="c",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=None,
-                            exception=HTTPRequestTimeout(),
-                            delay=0,
-                        ),
-                    ],
-                ),
-            ],
-            "b",
-            0,
-            id="No blocks returned -> produce_best_block raises an Exception",
+            {"a": None, "b": None, "c": None},
+            0.2,
+            None,
+            None,
+            id="all-requests-failed",
         ),
         pytest.param(
-            [
-                dict(
-                    node_name="a",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=SchemaBeaconAPI.ProduceBlockV4Response(
-                                version=SchemaShared.Fork.GLOAS,
-                                execution_payload_included=False,
-                                execution_payload_value=str(150),
-                                consensus_block_value=str(50),
-                                builder_url=None,
-                                data=b"",
-                            ),
-                            exception=None,
-                            delay=0.05,
-                        ),
-                    ],
-                ),
-                dict(
-                    node_name="b",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=SchemaBeaconAPI.ProduceBlockV4Response(
-                                version=SchemaShared.Fork.GLOAS,
-                                execution_payload_included=False,
-                                execution_payload_value=str(200),
-                                consensus_block_value=str(50),
-                                builder_url=None,
-                                data=b"",
-                            ),
-                            exception=None,
-                            delay=0.06,
-                        ),
-                    ],
-                ),
-                dict(
-                    node_name="c",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=SchemaBeaconAPI.ProduceBlockV4Response(
-                                version=SchemaShared.Fork.GLOAS,
-                                execution_payload_included=False,
-                                execution_payload_value=str(1000),
-                                consensus_block_value=str(500),
-                                builder_url=None,
-                                data=b"",
-                            ),
-                            exception=None,
-                            delay=0.2,
-                        ),
-                    ],
-                ),
-            ],
+            {
+                "a": BlockResponse(),
+                "b": BlockResponse("200", delay=0.01),
+                "c": BlockResponse("1000", delay=0.5),
+            },
+            0.2,
             "b",
             250,
-            id="2 fast responses and 1 delayed - we do not wait for the delayed one",
+            id="higher-value-after-timeout",
         ),
         pytest.param(
-            [
-                dict(
-                    node_name="a",
-                    responses=[
-                        BeaconNodeResponse(
-                            response=SchemaBeaconAPI.ProduceBlockV4Response(
-                                version=SchemaShared.Fork.GLOAS,
-                                execution_payload_included=False,
-                                execution_payload_value="",
-                                consensus_block_value="",
-                                builder_url=None,
-                                data=b"",
-                            ),
-                            exception=None,
-                            delay=0,
-                        ),
-                    ],
-                ),
-            ],
+            # Prysm can return empty value headers (prysm#15174).
+            {"a": BlockResponse("", ""), "b": None, "c": None},
+            0.2,
             "a",
             0,
-            # https://github.com/OffchainLabs/prysm/issues/15174
-            id="No block value provided",
+            id="empty-value-headers",
+        ),
+        pytest.param(
+            {
+                "a": BlockResponse("1000", slot=None),
+                "b": BlockResponse("1500", slot=0),
+                "c": BlockResponse(delay=0.01),
+            },
+            0.2,
+            "c",
+            150,
+            id="ignore-unusable-ssz-responses",
+        ),
+        pytest.param(
+            {
+                "a": BlockResponse("1000", slot=None),
+                "b": BlockResponse("1500", slot=0),
+                "c": BlockResponse(delay=0.01),
+            },
+            0.0,
+            "c",
+            150,
+            id="ignore-unusable-ssz-responses-after-timeout",
+        ),
+        pytest.param(
+            {"a": BlockResponse(), "b": BlockResponse("1500", delay=0.1), "c": None},
+            0.0,
+            "a",
+            150,
+            id="first-usable-after-timeout",
         ),
     ],
 )
-@pytest.mark.parametrize("beacon_node_mocks", [3], indirect=True)
-async def test_produce_best_block(
-    bn_response_sequences: list[BeaconNodeResponseSequence],
-    best_bn_name: str,
-    returned_block_value: int,
+async def test_produce_block(
+    responses: dict[str, BlockResponse | None],
+    soft_timeout: float,
+    expected_node: str | None,
+    expected_value: int | None,
     multi_beacon_node: MultiBeaconNode,
-    beacon_chain: BeaconChain,
     beacon_nodes_by_name: dict[str, aiointercept],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Tests that the multi-beacon requests blocks from all beacon nodes
-    and returns the one with the highest value.
-    """
-    for sequence in bn_response_sequences:
-        server_mock = beacon_nodes_by_name[sequence["node_name"]]
-        url_regex_to_mock = re.compile(
-            rf"{re.escape(server_mock.server_url)}/eth/v4/validator/blocks/\d+\?",
+    async def respond(
+        response: BlockResponse | None, node: str, *_args: object, **_kwargs: object
+    ) -> CallbackResult:
+        if response is None:
+            raise HTTPRequestTimeout
+        if response.delay:
+            await asyncio.sleep(response.delay)
+        return CallbackResult(
+            body=b""
+            if response.slot is None
+            else make_block_gloas(slot=response.slot, builder_index=123).to_ssz(),
+            headers={
+                CONTENT_TYPE: ContentType.OCTET_STREAM.value,
+                ETH_CONSENSUS_VERSION: SchemaShared.Fork.GLOAS.value,
+                ETH_EXECUTION_PAYLOAD_VALUE: response.execution_value,
+                ETH_CONSENSUS_BLOCK_VALUE: response.consensus_value,
+                ETH_EXECUTION_PAYLOAD_INCLUDED: "false",
+                ETH_BUILDER_URL: f"https://builder-{node}.example",
+            },
         )
 
-        for r in sequence["responses"]:
-            response, exception, delay = r["response"], r["exception"], r["delay"]
-
-            async def _f(
-                _response: SchemaBeaconAPI.ProduceBlockV4Response | None,
-                _exception: Exception | None,
-                _delay: float,
-                *args: Any,
-                **kwargs: Any,
-            ) -> CallbackResult:
-                await asyncio.sleep(_delay)
-                if _exception:
-                    raise _exception
-                if _response:
-                    return CallbackResult(
-                        body=_response.data,
-                        headers={
-                            ETH_CONSENSUS_VERSION: _response.version.value.lower(),
-                            ETH_EXECUTION_PAYLOAD_VALUE: _response.execution_payload_value,
-                            ETH_CONSENSUS_BLOCK_VALUE: _response.consensus_block_value,
-                            ETH_EXECUTION_PAYLOAD_INCLUDED: "false",
-                        },
-                    )
-                raise ValueError("No exception or response to return")
-
-            _callback = partial(
-                _f,
-                response,
-                exception,
-                delay,
-            )
-            server_mock.post(
-                url=url_regex_to_mock,
-                callback=_callback,
-            )
-
-    success_expected = any(
-        response["response"] is not None
-        for sequence in bn_response_sequences
-        for response in sequence["responses"]
-    )
-
-    if success_expected:
-        (
-            full_response,
-            content_type,
-            bn,
-        ) = await multi_beacon_node._produce_best_block(
-            slot=1,
-            graffiti=b"test_produce_best_block",
-            builder_config=SchemaBeaconAPI.BuilderConfig(
-                min_bid="0",
-                builder_boost_factor="90",
-                builders=[],
+    for node, response in responses.items():
+        server_mock = beacon_nodes_by_name[node]
+        server_mock.post(
+            url=re.compile(
+                rf"{re.escape(server_mock.server_url)}/eth/v4/validator/blocks/1\?"
             ),
-            randao_reveal="randao",
-            fork=beacon_chain.current_fork,
-            soft_timeout=0.1666,
+            callback=partial(respond, response, node),
         )
-        assert content_type == ContentType.JSON
-        assert str(bn.base_url) == beacon_nodes_by_name[best_bn_name].server_url
-        assert (
-            int(full_response.consensus_block_value)
-            + int(full_response.execution_payload_value)
-            == returned_block_value
-        )
-    else:
+
+    request = multi_beacon_node.produce_block(
+        slot=1,
+        graffiti=b"",
+        builder_config=SchemaBeaconAPI.BuilderConfig(
+            min_bid="0", builder_boost_factor="90", builders=[]
+        ),
+        randao_reveal="randao",
+        fork=SchemaShared.Fork.GLOAS,
+        soft_timeout=soft_timeout,
+    )
+    if expected_node is None:
         with pytest.raises(
-            expected_exception=RuntimeError,
-            match="Failed to get a response from all beacon nodes",
+            RuntimeError, match="Failed to get a usable block from all beacon nodes"
         ):
-            await multi_beacon_node._produce_best_block(
-                slot=1,
-                graffiti=b"test_produce_best_block",
-                builder_config=SchemaBeaconAPI.BuilderConfig(
-                    min_bid="0",
-                    builder_boost_factor="90",
-                    builders=[],
-                ),
-                randao_reveal="randao",
-                fork=beacon_chain.current_fork,
-                soft_timeout=0.1666,
-            )
+            await request
+        return
+
+    block, beacon_node, builder_url = await request
+    assert block == make_block_gloas(slot=1, builder_index=123)
+    assert str(beacon_node.base_url) == beacon_nodes_by_name[expected_node].server_url
+    assert builder_url == f"https://builder-{expected_node}.example"
+    assert expected_value is not None
+    assert f"Proceeding with best block by value: {expected_value:,}" in caplog.messages

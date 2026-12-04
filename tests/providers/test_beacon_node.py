@@ -6,7 +6,7 @@ import pytest
 from aiohttp.hdrs import CONTENT_TYPE
 from aiointercept import CallbackResult, aiointercept
 
-from providers import BeaconNode, MultiBeaconNode, Vero
+from providers import BeaconNode, Vero
 from providers._headers import (
     ETH_CONSENSUS_BLOCK_VALUE,
     ETH_CONSENSUS_VERSION,
@@ -14,7 +14,7 @@ from providers._headers import (
     ETH_EXECUTION_PAYLOAD_VALUE,
     ContentType,
 )
-from schemas import SchemaBeaconAPI, SchemaShared
+from schemas import SchemaShared
 from spec.base import Version
 from spec.common import Uint64
 from tests.ssz_objects import make_block_electra_fulu
@@ -30,38 +30,24 @@ async def test_produce_block_v3_response(
     beacon_node_mocks: list[aiointercept],
 ) -> None:
     block = make_block_electra_fulu(slot=1, blinded=False)
-    block_data = (
-        block.to_json() if response_content_type == ContentType.JSON else block.to_ssz()
-    )
-    api_response = SchemaBeaconAPI.ProduceBlockV3Response(
-        version=SchemaShared.Fork.FULU,
-        # Use different values here vs headers below
-        # to test that Vero considers the header
-        # values as the source of truth
-        execution_payload_blinded=True,
-        execution_payload_value="1",
-        consensus_block_value="2",
-        data=block_data,
-    )
+    # Conflicting JSON metadata exercises the precedence of the HTTP headers.
     response_body = (
         msgspec.json.encode(
             {
-                "version": api_response.version,
-                "execution_payload_blinded": api_response.execution_payload_blinded,
-                "execution_payload_value": api_response.execution_payload_value,
-                "consensus_block_value": api_response.consensus_block_value,
-                "data": msgspec.Raw(block_data),
+                "version": SchemaShared.Fork.FULU,
+                "execution_payload_blinded": True,
+                "execution_payload_value": "1",
+                "consensus_block_value": "2",
+                "data": msgspec.Raw(block.to_json()),
             }
         )
         if response_content_type == ContentType.JSON
-        else block_data
+        else block.to_ssz()
     )
-    if response_content_type == ContentType.JSON:
-        assert b'"content_type"' not in response_body
 
     response_headers = {
         CONTENT_TYPE: response_content_type.value,
-        ETH_CONSENSUS_VERSION: api_response.version.value,
+        ETH_CONSENSUS_VERSION: SchemaShared.Fork.FULU.value,
         ETH_EXECUTION_PAYLOAD_BLINDED: "false",
         ETH_EXECUTION_PAYLOAD_VALUE: "3",
         ETH_CONSENSUS_BLOCK_VALUE: "4",
@@ -81,23 +67,21 @@ async def test_produce_block_v3_response(
     )
     beacon_node._force_json_wire_format = response_content_type == ContentType.JSON
     try:
-        response, content_type, _ = await beacon_node.produce_block_v3(
+        response = await beacon_node.produce_block(
             slot=1,
             graffiti=b"",
             builder_boost_factor="90",
             randao_reveal="0x" + "00" * 96,
+            fork=SchemaShared.Fork.FULU,
+            encoded_builder_config=None,
         )
     finally:
         await beacon_node.client_session.close()
 
-    assert response.version == api_response.version
-    assert response.execution_payload_blinded is False
-    assert response.execution_payload_value == "3"
-    assert response.consensus_block_value == "4"
-    assert response.data == response_body
-    assert content_type == response_content_type
-    parsed_block = MultiBeaconNode._parse_block_response(response, content_type)
-    assert parsed_block.slot == 1
+    assert response.block == block
+    assert response.execution_payload_value == 3
+    assert response.consensus_block_value == 4
+    assert response.builder_url is None
 
 
 @pytest.mark.parametrize(
