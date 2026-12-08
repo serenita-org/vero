@@ -776,6 +776,12 @@ class BeaconNode(ApiClient):
                 )
 
             response_fork = Fork(resp.headers[ETH_CONSENSUS_VERSION])
+
+            if response_fork != fork:
+                raise ValueError(
+                    f"Expected fork {fork.value}, got {response_fork.value}"
+                )
+
             builder_url = None
             if is_gloas:
                 payload_included = (

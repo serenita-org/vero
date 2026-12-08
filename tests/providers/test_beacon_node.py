@@ -24,8 +24,16 @@ from tests.ssz_objects import make_block_electra_fulu
     "response_content_type",
     [ContentType.JSON, ContentType.OCTET_STREAM],
 )
+@pytest.mark.parametrize(
+    "response_fork",
+    [
+        pytest.param(SchemaShared.Fork.FULU, id="matching-fork"),
+        pytest.param(SchemaShared.Fork.ELECTRA, id="wrong-fork"),
+    ],
+)
 async def test_produce_block_v3_response(
     response_content_type: ContentType,
+    response_fork: SchemaShared.Fork,
     vero: Vero,
     beacon_node_mocks: list[aiointercept],
 ) -> None:
@@ -34,7 +42,7 @@ async def test_produce_block_v3_response(
     response_body = (
         msgspec.json.encode(
             {
-                "version": SchemaShared.Fork.FULU,
+                "version": response_fork,
                 "execution_payload_blinded": True,
                 "execution_payload_value": "1",
                 "consensus_block_value": "2",
@@ -47,7 +55,7 @@ async def test_produce_block_v3_response(
 
     response_headers = {
         CONTENT_TYPE: response_content_type.value,
-        ETH_CONSENSUS_VERSION: SchemaShared.Fork.FULU.value,
+        ETH_CONSENSUS_VERSION: response_fork.value,
         ETH_EXECUTION_PAYLOAD_BLINDED: "false",
         ETH_EXECUTION_PAYLOAD_VALUE: "3",
         ETH_CONSENSUS_BLOCK_VALUE: "4",
@@ -67,7 +75,7 @@ async def test_produce_block_v3_response(
     )
     beacon_node._force_json_wire_format = response_content_type == ContentType.JSON
     try:
-        response = await beacon_node.produce_block(
+        request = beacon_node.produce_block(
             slot=1,
             graffiti=b"",
             builder_boost_factor="90",
@@ -75,6 +83,11 @@ async def test_produce_block_v3_response(
             fork=SchemaShared.Fork.FULU,
             encoded_builder_config=None,
         )
+        if response_fork != SchemaShared.Fork.FULU:
+            with pytest.raises(ValueError, match="Expected fork fulu, got electra"):
+                await request
+            return
+        response = await request
     finally:
         await beacon_node.client_session.close()
 

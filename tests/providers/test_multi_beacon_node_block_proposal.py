@@ -26,7 +26,9 @@ class BlockResponse:
     execution_value: str = "100"
     consensus_value: str = "50"
     delay: float = 0
-    slot: int | None = 1  # None sends an empty SSZ body
+    slot: int = 1
+    body: bytes | None = None
+    content_type: ContentType = ContentType.OCTET_STREAM
 
 
 @pytest.mark.parametrize("beacon_node_mocks", [3], indirect=True)
@@ -86,25 +88,25 @@ class BlockResponse:
         ),
         pytest.param(
             {
-                "a": BlockResponse("1000", slot=None),
+                "a": BlockResponse("1000", body=b""),
                 "b": BlockResponse("1500", slot=0),
                 "c": BlockResponse(delay=0.01),
             },
             0.2,
             "c",
             150,
-            id="ignore-unusable-ssz-responses",
+            id="ignore-unusable-responses",
         ),
         pytest.param(
             {
-                "a": BlockResponse("1000", slot=None),
+                "a": BlockResponse("1000", body=b""),
                 "b": BlockResponse("1500", slot=0),
                 "c": BlockResponse(delay=0.01),
             },
             0.0,
             "c",
             150,
-            id="ignore-unusable-ssz-responses-after-timeout",
+            id="ignore-unusable-responses-after-timeout",
         ),
         pytest.param(
             {"a": BlockResponse(), "b": BlockResponse("1500", delay=0.1), "c": None},
@@ -112,6 +114,39 @@ class BlockResponse:
             "a",
             150,
             id="first-usable-after-timeout",
+        ),
+        pytest.param(
+            {
+                "a": BlockResponse("1000", body=b""),
+                "b": BlockResponse(delay=0.4),
+                "c": BlockResponse("1500", delay=0.8),
+            },
+            0.2,
+            "b",
+            150,
+            id="first-usable-after-positive-timeout",
+        ),
+        pytest.param(
+            {
+                "a": BlockResponse(body=b""),
+                "b": BlockResponse(slot=0),
+                "c": BlockResponse(slot=2),
+            },
+            0.2,
+            None,
+            None,
+            id="all-blocks-invalid",
+        ),
+        pytest.param(
+            {
+                "a": BlockResponse("1000", body=b"{", content_type=ContentType.JSON),
+                "b": BlockResponse(),
+                "c": None,
+            },
+            0.2,
+            "b",
+            150,
+            id="ignore-malformed-json-response",
         ),
     ],
 )
@@ -132,11 +167,11 @@ async def test_produce_block(
         if response.delay:
             await asyncio.sleep(response.delay)
         return CallbackResult(
-            body=b""
-            if response.slot is None
+            body=response.body
+            if response.body is not None
             else make_block_gloas(slot=response.slot, builder_index=123).to_ssz(),
             headers={
-                CONTENT_TYPE: ContentType.OCTET_STREAM.value,
+                CONTENT_TYPE: response.content_type.value,
                 ETH_CONSENSUS_VERSION: SchemaShared.Fork.GLOAS.value,
                 ETH_EXECUTION_PAYLOAD_VALUE: response.execution_value,
                 ETH_CONSENSUS_BLOCK_VALUE: response.consensus_value,
@@ -177,3 +212,19 @@ async def test_produce_block(
     assert builder_url == f"https://builder-{expected_node}.example"
     assert expected_value is not None
     assert f"Proceeding with best block by value: {expected_value:,}" in caplog.messages
+
+    expected_response = responses[expected_node]
+    assert expected_response is not None
+    if 0 < soft_timeout < expected_response.delay:
+        messages = caplog.messages
+        timeout_index = messages.index("Block production timeout reached.")
+        assert any(
+            message.startswith("Failed to get a usable block from ")
+            for message in messages[:timeout_index]
+        )
+        # The winner arrived after the timer and was selected before any other response.
+        assert [
+            message.split(" returned block with", 1)[0]
+            for message in messages[timeout_index + 1 :]
+            if " returned block with" in message
+        ] == [beacon_node.netloc]
