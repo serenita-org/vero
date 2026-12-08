@@ -5,8 +5,8 @@ import contextlib
 import datetime as dt
 import warnings
 from collections.abc import AsyncIterable
-from dataclasses import fields
-from typing import TYPE_CHECKING, Literal, Self, Unpack
+from dataclasses import dataclass, fields
+from typing import TYPE_CHECKING, Literal, Unpack
 
 import msgspec
 from aiohttp import ClientResponse, ClientTimeout
@@ -38,6 +38,7 @@ from schemas.shared import Fork
 from spec import (
     Attestation,
     AttestationData,
+    BeaconBlock,
     Checkpoint,
     PayloadAttestationData,
     SyncCommitteeContribution,
@@ -68,6 +69,14 @@ class BeaconNodeUnsupportedEndpoint(Exception):
 
 class BadRequest(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class ProducedBlock:
+    block: BeaconBlock
+    consensus_block_value: int
+    execution_payload_value: int
+    builder_url: str | None
 
 
 class BeaconNode(ApiClient):
@@ -696,221 +705,144 @@ class BeaconNode(ApiClient):
             data=self.json_encoder.encode(builder_preferences),
         )
 
-    async def produce_block_v3(
+    async def produce_block(
         self,
         slot: int,
         graffiti: bytes,
-        builder_boost_factor: str,
         randao_reveal: str,
-    ) -> tuple[SchemaBeaconAPI.ProduceBlockV3Response, ContentType, Self]:
-        """Requests a beacon node to produce a valid block, which can then be signed by a validator.
-        The returned block may be blinded or unblinded, depending on the current state of the network
-        as decided by the execution and beacon nodes.
-
-        The beacon node must return an unblinded block if it obtains the execution payload from
-        its paired execution node. It must only return a blinded block if it obtains the execution
-        payload header from an MEV relay.
-
-        Metadata in the response indicates the type of block produced, and the supported types
-        of blocks will be extended to as forks progress.
-        """
-        params = dict(
-            randao_reveal=randao_reveal,
-            builder_boost_factor=builder_boost_factor,
-        )
+        fork: Fork,
+        builder_boost_factor: str,
+        encoded_builder_config: bytes | None,
+    ) -> ProducedBlock:
+        is_gloas = fork == Fork.GLOAS
+        api_version = 4 if is_gloas else 3
+        params = {"randao_reveal": randao_reveal}
         if graffiti:
             params["graffiti"] = f"0x{graffiti.hex()}"
 
-        accept_header = (
-            ContentType.JSON.value
-            if self._force_json_wire_format
-            # Prefer SSZ over JSON
-            else f"{ContentType.OCTET_STREAM.value};q=1.0,{ContentType.JSON.value};q=0.9"
-        )
+        headers: dict[str, str] = {
+            ACCEPT: (
+                ContentType.JSON.value
+                if self._force_json_wire_format
+                else f"{ContentType.OCTET_STREAM.value};q=1.0,{ContentType.JSON.value};q=0.9"
+            )
+        }
+        if is_gloas:
+            # The producing node caches the envelope for a self-built block.
+            params["include_payload"] = "false"
+            headers[ETH_CONSENSUS_VERSION] = fork.value
+        else:
+            params["builder_boost_factor"] = builder_boost_factor
 
         with self.tracer.start_as_current_span(
-            name=f"{self.__class__.__name__}.produce_block_v3",
+            name=f"{self.__class__.__name__}.produce_block_v{api_version}",
             kind=SpanKind.CLIENT,
-            attributes={
-                "server.address": self.netloc,
-            },
+            attributes={"server.address": self.netloc},
         ) as tracer_span:
-            resp_bytes, content_type, resp = await self._make_request(
-                method="GET",
-                endpoint="/eth/v3/validator/blocks/{slot}",
-                formatted_endpoint_string_params=dict(slot=slot),
-                params=params,
-                timeout=ClientTimeout(
+            request_options: _RequestOptions = {
+                "params": params,
+                "timeout": ClientTimeout(
                     sock_connect=self.client_session.timeout.sock_connect,
                 ),
-                headers={ACCEPT: accept_header},
-            )
-            if (
-                content_type == ContentType.JSON.value
-                and not self._force_json_wire_format
-            ):
-                self.logger.warning(
-                    f"{self.netloc} returned block as JSON but Vero requested SSZ"
+                "headers": headers,
+            }
+            if is_gloas:
+                request_options["data"] = encoded_builder_config
+                resp_bytes, content_type, resp = await self._make_request(
+                    method="POST",
+                    endpoint="/eth/v4/validator/blocks/{slot}",
+                    formatted_endpoint_string_params={"slot": slot},
+                    **request_options,
                 )
-
+            else:
+                resp_bytes, content_type, resp = await self._make_request(
+                    method="GET",
+                    endpoint="/eth/v3/validator/blocks/{slot}",
+                    formatted_endpoint_string_params={"slot": slot},
+                    **request_options,
+                )
             try:
                 response_content_type = ContentType(content_type)
             except ValueError:
                 raise NotImplementedError(
                     f"Unsupported content type: {content_type}"
                 ) from None
+            if (
+                response_content_type == ContentType.JSON
+                and not self._force_json_wire_format
+            ):
+                self.logger.warning(
+                    f"{self.netloc} returned block as JSON but Vero requested SSZ"
+                )
 
-            response = SchemaBeaconAPI.ProduceBlockV3Response(
-                version=SchemaShared.Fork(resp.headers[ETH_CONSENSUS_VERSION]),
-                execution_payload_blinded=resp.headers[
-                    ETH_EXECUTION_PAYLOAD_BLINDED
-                ].lower()
-                == "true",
-                execution_payload_value=resp.headers[ETH_EXECUTION_PAYLOAD_VALUE],
-                consensus_block_value=resp.headers[ETH_CONSENSUS_BLOCK_VALUE],
-                data=resp_bytes,
+            response_fork = Fork(resp.headers[ETH_CONSENSUS_VERSION])
+
+            if response_fork != fork:
+                raise ValueError(
+                    f"Expected fork {fork.value}, got {response_fork.value}"
+                )
+
+            builder_url = None
+            if is_gloas:
+                payload_included = (
+                    resp.headers[ETH_EXECUTION_PAYLOAD_INCLUDED].lower() == "true"
+                )
+                if payload_included:
+                    self.logger.warning(
+                        f"{self.netloc} included an execution payload in a stateful block response"
+                    )
+                block_type = "BeaconBlock"
+                builder_url = resp.headers.get(ETH_BUILDER_URL)
+                payload_metadata = {"execution_payload_included": payload_included}
+            else:
+                blinded = resp.headers[ETH_EXECUTION_PAYLOAD_BLINDED].lower() == "true"
+                block_type = "BlindedBeaconBlock" if blinded else "BeaconBlockContents"
+                payload_metadata = {"blinded": blinded}
+
+            # Prysm can return empty value headers (prysm#15174).
+            execution_payload_value = int(
+                resp.headers[ETH_EXECUTION_PAYLOAD_VALUE] or 0
             )
-
-            # Prysm may return an empty string for the block value
-            # https://github.com/OffchainLabs/prysm/issues/15174
-            execution_payload_value_int = int(response.execution_payload_value or 0)
-            consensus_block_value_int = int(response.consensus_block_value or 0)
-            response.execution_payload_value = str(execution_payload_value_int)
-            response.consensus_block_value = str(consensus_block_value_int)
-
+            consensus_block_value = int(resp.headers[ETH_CONSENSUS_BLOCK_VALUE] or 0)
             tracer_span.add_event(
-                "ProduceBlockV3Response",
-                attributes=dict(
-                    blinded=response.execution_payload_blinded,
-                    execution_payload_value=execution_payload_value_int,
-                    consensus_block_value=consensus_block_value_int,
-                ),
-            )
-
-            self.logger.info(
-                f"{self.netloc} returned block with"
-                f" consensus block value {consensus_block_value_int:,},"
-                f" execution payload value {execution_payload_value_int:,}."
-            )
-            self.metrics.beacon_node_consensus_block_value_h.labels(
-                netloc=self.netloc
-            ).observe(consensus_block_value_int)
-            self.metrics.beacon_node_execution_payload_value_h.labels(
-                netloc=self.netloc
-            ).observe(execution_payload_value_int)
-
-            return response, response_content_type, self
-
-    async def produce_block_v4(
-        self,
-        slot: int,
-        randao_reveal: str,
-        graffiti: bytes,
-        encoded_request_body: bytes,
-        fork: SchemaShared.Fork,
-    ) -> tuple[SchemaBeaconAPI.ProduceBlockV4Response, ContentType, Self]:
-        """Requests a beacon node to produce a valid block, which can then be signed by a validator."""
-        # Uses the stateful self-build flow: beacon node caches the payload envelope,
-        # which Vero retrieves after publishing the beacon block.
-        # TODO [Gloas] support stateless self-build flow
-        include_payload = False
-        params = dict(
-            randao_reveal=randao_reveal,
-            include_payload=str(include_payload).lower(),
-        )
-        if graffiti:
-            params["graffiti"] = f"0x{graffiti.hex()}"
-
-        accept_header = (
-            ContentType.JSON.value
-            if self._force_json_wire_format
-            # Prefer SSZ over JSON
-            else f"{ContentType.OCTET_STREAM.value};q=1.0,{ContentType.JSON.value};q=0.9"
-        )
-
-        with self.tracer.start_as_current_span(
-            name=f"{self.__class__.__name__}.produce_block_v4",
-            kind=SpanKind.CLIENT,
-            attributes={
-                "server.address": self.netloc,
-            },
-        ) as tracer_span:
-            resp_bytes, content_type, resp = await self._make_request(
-                method="POST",
-                endpoint="/eth/v4/validator/blocks/{slot}",
-                formatted_endpoint_string_params=dict(slot=slot),
-                params=params,
-                data=encoded_request_body,
-                timeout=ClientTimeout(
-                    sock_connect=self.client_session.timeout.sock_connect,
-                ),
-                headers={
-                    ACCEPT: accept_header,
-                    ETH_CONSENSUS_VERSION: fork.value,
+                f"ProduceBlockV{api_version}Response",
+                attributes={
+                    **payload_metadata,
+                    "execution_payload_value": execution_payload_value,
+                    "consensus_block_value": consensus_block_value,
                 },
             )
-            if (
-                content_type == ContentType.JSON.value
-                and not self._force_json_wire_format
-            ):
-                self.logger.warning(
-                    f"{self.netloc} returned block as JSON but Vero requested SSZ"
-                )
-
-            try:
-                response_content_type = ContentType(content_type)
-            except ValueError:
-                raise NotImplementedError(
-                    f"Unsupported content type: {content_type}"
-                ) from None
-
-            execution_payload_included = (
-                resp.headers[ETH_EXECUTION_PAYLOAD_INCLUDED].lower() == "true"
-            )
-            if include_payload != execution_payload_included:
-                self.logger.warning(
-                    f"Block requested with {include_payload=} but"
-                    f" {self.netloc} returned {execution_payload_included=}."
-                )
-
-            response = SchemaBeaconAPI.ProduceBlockV4Response(
-                version=SchemaShared.Fork(resp.headers[ETH_CONSENSUS_VERSION]),
-                execution_payload_included=execution_payload_included,
-                execution_payload_value=resp.headers[ETH_EXECUTION_PAYLOAD_VALUE],
-                consensus_block_value=resp.headers[ETH_CONSENSUS_BLOCK_VALUE],
-                builder_url=resp.headers.get(ETH_BUILDER_URL),
-                data=resp_bytes,
-            )
-
-            # Prysm may return an empty string for the block value
-            # https://github.com/OffchainLabs/prysm/issues/15174
-            execution_payload_value_int = int(response.execution_payload_value or 0)
-            consensus_block_value_int = int(response.consensus_block_value or 0)
-            response.execution_payload_value = str(execution_payload_value_int)
-            response.consensus_block_value = str(consensus_block_value_int)
-
-            tracer_span.add_event(
-                "ProduceBlockV4Response",
-                attributes=dict(
-                    execution_payload_included=response.execution_payload_included,
-                    execution_payload_value=execution_payload_value_int,
-                    consensus_block_value=consensus_block_value_int,
-                ),
-            )
 
             self.logger.info(
                 f"{self.netloc} returned block with"
-                f" consensus block value {consensus_block_value_int:,},"
-                f" execution payload value {execution_payload_value_int:,}."
+                f" consensus block value {consensus_block_value:,},"
+                f" execution payload value {execution_payload_value:,}."
             )
             self.metrics.beacon_node_consensus_block_value_h.labels(
-                netloc=self.netloc
-            ).observe(consensus_block_value_int)
+                netloc=self.netloc,
+            ).observe(consensus_block_value)
             self.metrics.beacon_node_execution_payload_value_h.labels(
-                netloc=self.netloc
-            ).observe(execution_payload_value_int)
+                netloc=self.netloc,
+            ).observe(execution_payload_value)
 
-            return response, response_content_type, self
+            block_codec = bind_type(
+                block_type,
+                BeaconBlock,
+                fork=response_fork,
+                preset=preset_types().preset,
+            )
+            block = (
+                block_codec.from_json(resp_bytes, wrapped=True)
+                if response_content_type == ContentType.JSON
+                else block_codec.from_ssz(resp_bytes)
+            )
+            block_slot = block.slot
+            if block_slot != slot:
+                raise ValueError(f"Expected block for slot {slot}, got {block_slot}")
+
+            return ProducedBlock(
+                block, consensus_block_value, execution_payload_value, builder_url
+            )
 
     async def publish_block_v2(
         self,

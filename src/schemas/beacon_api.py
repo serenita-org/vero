@@ -164,14 +164,6 @@ class GetPtcDutiesResponse(ExecutionOptimisticResponse):
 
 
 # Block production
-class ProduceBlockV3Response(msgspec.Struct):
-    version: Fork
-    execution_payload_blinded: bool
-    execution_payload_value: str
-    consensus_block_value: str
-    data: bytes
-
-
 class BuilderEntry(msgspec.Struct):
     url: str
     auth: SignedBuilderRequestAuth
@@ -192,15 +184,6 @@ class BuilderPreferencesEntry(msgspec.Struct):
     url: str
     auth: SignedBuilderRequestAuth
     max_execution_payment: str
-
-
-class ProduceBlockV4Response(msgspec.Struct):
-    version: Fork
-    execution_payload_included: bool
-    execution_payload_value: str
-    consensus_block_value: str
-    builder_url: str | None
-    data: bytes
 
 
 # Liveness endpoint

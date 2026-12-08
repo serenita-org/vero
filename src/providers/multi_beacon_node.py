@@ -57,14 +57,12 @@ from spec import (
     SingleAttestation,
     SyncCommitteeContribution,
     SyncCommitteeMessage,
-    preset_types,
 )
 from spec.configs import Network
 from spec.preset import PayloadAttestationMessage
-from spec.ssz import bind_type, encode_json_array
+from spec.ssz import encode_json_array
 
-from ._headers import ContentType
-from .beacon_node import BeaconNode
+from .beacon_node import BeaconNode, ProducedBlock
 
 if TYPE_CHECKING:
     from .vero import Vero
@@ -297,214 +295,101 @@ class MultiBeaconNode:
             func_name="submit_builder_preferences", **kwargs
         )
 
-    @staticmethod
-    def _parse_block_response(
-        response: (
-            SchemaBeaconAPI.ProduceBlockV3Response
-            | SchemaBeaconAPI.ProduceBlockV4Response
-        ),
-        content_type: ContentType,
-    ) -> BeaconBlock:
-        try:
-            name = "BeaconBlock"
-            if isinstance(response, SchemaBeaconAPI.ProduceBlockV3Response):
-                name = (
-                    "BlindedBeaconBlock"
-                    if response.execution_payload_blinded
-                    else "BeaconBlockContents"
-                )
-            block_codec = bind_type(
-                name,
-                BeaconBlock,
-                fork=response.version,
-                preset=preset_types().preset,
-            )
-            if content_type == ContentType.JSON:
-                return block_codec.from_json(response.data, wrapped=True)
-            return block_codec.from_ssz(response.data)
-        except (KeyError, NotImplementedError) as e:
-            raise ValueError(
-                f"Unsupported block version {response.version} in response {response}"
-            ) from e
-
-    async def _produce_best_block(
-        self,
-        slot: int,
-        graffiti: bytes,
-        builder_config: SchemaBeaconAPI.BuilderConfig,
-        randao_reveal: str,
-        fork: SchemaShared.Fork,
-        soft_timeout: float,
-    ) -> tuple[
-        SchemaBeaconAPI.ProduceBlockV3Response | SchemaBeaconAPI.ProduceBlockV4Response,
-        ContentType,
-        BeaconNode,
-    ]:
-        """Gets the produce block response from all beacon nodes and returns the
-        best one by its reported value.
-
-        Most of the logic in here makes sure we don't wait too long for a block to be
-        produced by an unresponsive beacon node.
-
-        If no block has been returned within the soft timeout, we wait indefinitely
-        for the first block to be returned by any beacon node and use that.
-        """
-
-        beacon_nodes_to_use = self.initialized_beacon_nodes
-        if self.beacon_nodes_proposal:
-            self.logger.info(
-                f"Overriding beacon nodes for block proposal, using {[bn.netloc for bn in self.beacon_nodes_proposal]}",
-            )
-            beacon_nodes_to_use = self.beacon_nodes_proposal
-
-        tasks: set[asyncio.Task[Any]]
-        if fork in (Fork.ELECTRA, Fork.FULU):
-            tasks = {
-                asyncio.create_task(
-                    bn.produce_block_v3(
-                        slot=slot,
-                        graffiti=graffiti,
-                        builder_boost_factor=builder_config.builder_boost_factor,
-                        randao_reveal=randao_reveal,
-                    ),
-                )
-                for bn in beacon_nodes_to_use
-            }
-        elif fork == Fork.GLOAS:
-            encoded_request_body = self._json_encoder.encode(builder_config)
-            tasks = {
-                asyncio.create_task(
-                    bn.produce_block_v4(
-                        slot=slot,
-                        randao_reveal=randao_reveal,
-                        graffiti=graffiti,
-                        encoded_request_body=encoded_request_body,
-                        fork=fork,
-                    ),
-                )
-                for bn in beacon_nodes_to_use
-            }
-        else:
-            raise NotImplementedError(f"Unsupported fork {fork=}")
-        pending = tasks
-
-        best_block_value = -1
-        best_block_result = None
-        start_time = asyncio.get_running_loop().time()
-        remaining_soft_timeout = soft_timeout
-
-        # Only compare consensus block value on Gnosis Chain / Chiado
-        # since the execution payload value is in a different
-        # currency (xDAI) and not easily comparable
-        _use_payload_value_for_comparison = self.cli_args.network not in [
-            Network.GNOSIS,
-            Network.CHIADO,
-        ]
-
-        while pending and remaining_soft_timeout > 0:
-            done, pending = await asyncio.wait(
-                pending,
-                timeout=remaining_soft_timeout,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-
-            for coro in done:
-                try:
-                    result = await coro
-                except Exception as e:
-                    self.logger.warning(
-                        f"Failed to get a response from beacon node: {e!r}"
-                    )
-                    continue
-
-                response, _, _ = result
-                block_value = int(response.consensus_block_value)
-                if _use_payload_value_for_comparison:
-                    block_value += int(response.execution_payload_value)
-
-                if block_value > best_block_value:
-                    best_block_value = block_value
-                    best_block_result = result
-
-            # Calculate remaining timeout
-            elapsed_time = asyncio.get_running_loop().time() - start_time
-            remaining_soft_timeout = max(soft_timeout - elapsed_time, 0)
-
-        if remaining_soft_timeout <= 0:
-            self.logger.warning("Block production timeout reached.")
-
-        # If no block has been returned yet, wait for the first one and return it
-        # immediately.
-        if best_block_result is None and pending:
-            self.logger.warning(
-                "No blocks received yet but tasks are pending - waiting"
-                " for first block",
-            )
-
-            for coro_first in asyncio.as_completed(pending):
-                try:
-                    best_block_result = await coro_first
-                    best_block_response, _, _ = best_block_result
-
-                    best_block_value = int(best_block_response.consensus_block_value)
-                    if _use_payload_value_for_comparison:
-                        best_block_value += int(
-                            best_block_response.execution_payload_value
-                        )
-
-                    # Exit loop
-                    break
-                except Exception as e:
-                    self.logger.warning(
-                        f"Failed to get a response from beacon node: {e!r}"
-                    )
-                    continue
-
-        # Cancel pending requests
-        for task in pending:
-            task.cancel()
-
-        if best_block_result is None:
-            # We have exhausted all tasks and have not received a block response
-            raise RuntimeError("Failed to get a response from all beacon nodes")
-
-        self.logger.info(f"Proceeding with best block by value: {best_block_value:,}")
-        return cast(
-            "tuple[SchemaBeaconAPI.ProduceBlockV3Response | SchemaBeaconAPI.ProduceBlockV4Response, ContentType, BeaconNode]",
-            best_block_result,
-        )
-
     async def produce_block(
         self,
         slot: int,
         graffiti: bytes,
         builder_config: SchemaBeaconAPI.BuilderConfig,
         randao_reveal: str,
-        fork: SchemaShared.Fork,
+        fork: Fork,
         soft_timeout: float,
     ) -> tuple[BeaconBlock, BeaconNode, str | None]:
-        best_block_response, content_type, beacon_node = await self._produce_best_block(
-            slot=slot,
-            graffiti=graffiti,
-            builder_config=builder_config,
-            randao_reveal=randao_reveal,
-            fork=fork,
-            soft_timeout=soft_timeout,
-        )
+        """Choose the highest-value usable block by the soft timeout, or the first after it."""
+        beacon_nodes = self.beacon_nodes_proposal or self.initialized_beacon_nodes
+        if self.beacon_nodes_proposal:
+            self.logger.info(
+                f"Overriding beacon nodes for block proposal, using {[bn.netloc for bn in beacon_nodes]}"
+            )
 
-        if isinstance(best_block_response, SchemaBeaconAPI.ProduceBlockV3Response):
-            builder_url = None
+        # Gnosis and Chiado execution rewards use a different currency from consensus rewards.
+        use_payload_value = self.cli_args.network not in (
+            Network.GNOSIS,
+            Network.CHIADO,
+        )
+        encoded_builder_config = (
+            self._json_encoder.encode(builder_config) if fork == Fork.GLOAS else None
+        )
+        completed: asyncio.Queue[asyncio.Task[ProducedBlock] | None] = asyncio.Queue()
+        # Queue the timeout alongside the responses so fallback uses completion order.
+        timeout = None
+        if soft_timeout > 0:
+            timeout = asyncio.get_running_loop().call_later(
+                soft_timeout, completed.put_nowait, None
+            )
         else:
-            builder_url = best_block_response.builder_url
+            completed.put_nowait(None)
 
-        return (
-            self._parse_block_response(
-                response=best_block_response,
-                content_type=content_type,
-            ),
-            beacon_node,
-            builder_url,
-        )
+        pending: dict[asyncio.Task[ProducedBlock], BeaconNode] = {}
+        for beacon_node in beacon_nodes:
+            task = asyncio.create_task(
+                beacon_node.produce_block(
+                    slot=slot,
+                    graffiti=graffiti,
+                    randao_reveal=randao_reveal,
+                    fork=fork,
+                    builder_boost_factor=builder_config.builder_boost_factor,
+                    encoded_builder_config=encoded_builder_config,
+                )
+            )
+            task.add_done_callback(completed.put_nowait)
+            pending[task] = beacon_node
+
+        best: tuple[ProducedBlock, BeaconNode] | None = None
+        best_value = 0
+        use_first_response = False
+        try:
+            while pending:
+                completed_task = await completed.get()
+                if completed_task is None:
+                    self.logger.warning("Block production timeout reached.")
+                    if best is not None:
+                        break
+                    use_first_response = True
+                    continue
+
+                beacon_node = pending.pop(completed_task)
+                try:
+                    candidate = completed_task.result()
+                except Exception as e:
+                    self.logger.warning(
+                        f"Failed to get a usable block from {beacon_node.netloc}: {e!r}"
+                    )
+                    continue
+
+                value = candidate.consensus_block_value
+                if use_payload_value:
+                    value += candidate.execution_payload_value
+                if best is None or value > best_value:
+                    best = candidate, beacon_node
+                    best_value = value
+                if use_first_response:
+                    break
+        finally:
+            if timeout is not None:
+                timeout.cancel()
+            if pending:
+                for task in pending:
+                    task.cancel()
+                cleanup = asyncio.gather(*pending, return_exceptions=True)
+                self._request_cleanups.add(cleanup)
+                cleanup.add_done_callback(self._request_cleanups.discard)
+
+        if best is None:
+            raise RuntimeError("Failed to get a usable block from all beacon nodes")
+
+        self.logger.info(f"Proceeding with best block by value: {best_value:,}")
+        candidate, beacon_node = best
+        return candidate.block, beacon_node, candidate.builder_url
 
     async def publish_block_v2(self, **kwargs: Any) -> None:
         if self.beacon_nodes_proposal:
