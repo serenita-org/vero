@@ -284,8 +284,12 @@ class MultiBeaconNode:
         await self.best_beacon_node.register_validator(**kwargs)
 
     async def submit_proposer_preferences(self, **kwargs: Any) -> None:
+        if self.beacon_nodes_proposal:
+            kwargs["beacon_nodes"] = self.beacon_nodes_proposal
+
         await self._get_all_beacon_node_responses(
-            func_name="submit_proposer_preferences", **kwargs
+            func_name="submit_proposer_preferences",
+            **kwargs,
         )
 
     async def submit_builder_preferences(self, **kwargs: Any) -> None:
