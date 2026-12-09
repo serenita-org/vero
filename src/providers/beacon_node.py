@@ -1095,7 +1095,11 @@ class BeaconNode(ApiClient):
                 )
 
                 if isinstance(event, SchemaBeaconAPI.HeadV2Event):
-                    if event.data.payload_status == "full":
+                    # TODO [remove post-Gloas] (only the Gloas gate, not the "full" condition)
+                    if (
+                        event.version == Fork.GLOAS
+                        and event.data.payload_status == "full"
+                    ):
                         # Some CL clients emit optimistic full head events during normal
                         # operation.
                         #
