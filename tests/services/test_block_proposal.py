@@ -39,10 +39,12 @@ async def test_update_duties(
     [["https://builder-a.example.com", "https://builder-b.example.com"]],
     indirect=True,
 )
+@pytest.mark.parametrize("proposal_beacon_node_mocks", [0, 2], indirect=True)
 async def test_gloas_proposal_with_builders(
     block_proposal_service: BlockProposalService,
     beacon_chain: BeaconChain,
     beacon_node_mocks: list[aiointercept],
+    proposal_beacon_node_mocks: list[aiointercept],
     random_active_validator: ValidatorIndexPubkey,
     builder_urls: list[str],
     vero: Vero,
@@ -68,11 +70,24 @@ async def test_gloas_proposal_with_builders(
         slot=slot, duty=duty, randao_reveal=ZERO_SIGNATURE
     )
 
-    beacon_node_mock = beacon_node_mocks[0]
+    proposal_nodes = proposal_beacon_node_mocks or beacon_node_mocks
+    preferences_path = "/eth/v1/validator/builder_preferences"
+    for beacon_node_mock in [*beacon_node_mocks, *proposal_beacon_node_mocks]:
+        preferences_requests = [
+            request
+            for (method, url), request in beacon_node_mock.ordered_requests
+            if method == "POST" and url.path == preferences_path
+        ]
+        if beacon_node_mock in proposal_nodes:
+            assert len(preferences_requests) == 1
+        else:
+            assert not preferences_requests
+
+    beacon_node_mock = proposal_nodes[0]
     [preferences_request] = [
         request
         for (method, url), request in beacon_node_mock.ordered_requests
-        if method == "POST" and url.path == "/eth/v1/validator/builder_preferences"
+        if method == "POST" and url.path == preferences_path
     ]
     [produce_request] = [
         request
