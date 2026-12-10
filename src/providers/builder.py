@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from yarl import URL
 
+from args import split_builder_url
 from schemas import SchemaBeaconAPI, SchemaRemoteSigner, SchemaShared
 
 if TYPE_CHECKING:
@@ -35,7 +36,8 @@ def get_default_auth_data(url: URL) -> bytes:
 
 
 class Builder:
-    def __init__(self, base_url: str):
+    def __init__(self, builder_url: str):
+        base_url, self._auth_data_override = split_builder_url(builder_url)
         self.base_url = URL(base_url)
         self.logger = logging.getLogger(self.__class__.__name__)
 
@@ -54,12 +56,15 @@ class Builder:
 
         self.logger.debug(f"Caching bid request auth data for {_cache_key}")
 
+        # TODO [Gloas] support variable data from Keymgr API
+        auth_data = self._auth_data_override or (
+            "0x" + get_default_auth_data(url=self.base_url).hex()
+        )
         message, signature, _ = await signature_provider.sign(
             message=SchemaRemoteSigner.BuilderRequestAuthSignableMessage(
                 builder_request_auth=SchemaRemoteSigner.VersionedBuilderRequestAuth(
                     data=SchemaShared.BuilderRequestAuth(
-                        # TODO [Gloas] support variable data from Keymgr API
-                        data="0x" + get_default_auth_data(url=self.base_url).hex(),
+                        data=auth_data,
                         slot=proposer_duty.slot,
                     ),
                 ),

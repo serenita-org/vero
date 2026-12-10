@@ -65,6 +65,6 @@ async def test_get_default_auth_data(
 
 
 def test_missing_builder_request_auth() -> None:
-    builder = Builder(base_url="https://builder.example.com")
+    builder = Builder(builder_url="https://builder.example.com")
     with pytest.raises(KeyError, match="No builder request auth"):
         builder.get_signed_builder_request_auth(slot=123, proposer_pubkey="0x9abc")

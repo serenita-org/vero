@@ -36,7 +36,7 @@ async def test_update_duties(
 
 @pytest.mark.parametrize(
     "builder_urls",
-    [["https://builder-a.example.com", "https://builder-b.example.com"]],
+    [["https://builder-a.example.com#0xABcd", "https://builder-b.example.com"]],
     indirect=True,
 )
 async def test_gloas_proposal_with_builders(
@@ -44,7 +44,6 @@ async def test_gloas_proposal_with_builders(
     beacon_chain: BeaconChain,
     beacon_node_mocks: list[aiointercept],
     random_active_validator: ValidatorIndexPubkey,
-    builder_urls: list[str],
     vero: Vero,
 ) -> None:
     slot = beacon_chain.current_slot + beacon_chain.SLOTS_PER_EPOCH
@@ -89,17 +88,21 @@ async def test_gloas_proposal_with_builders(
         produce_request.captured_body, type=SchemaBeaconAPI.BuilderConfig
     )
 
-    assert [entry.url for entry in preferences] == builder_urls
-    assert [entry.url for entry in config.builders] == builder_urls
+    expected_urls = ["https://builder-a.example.com", "https://builder-b.example.com"]
+    expected_auth_data = ["0xabcd", "0x" + b"builder-b.example.com".hex()]
+    assert [entry.url for entry in preferences] == expected_urls
+    assert [entry.url for entry in config.builders] == expected_urls
     assert config.min_bid == str(vero.cli_args.builder_min_bid)
     assert config.builder_boost_factor == str(vero.cli_args.builder_boost_factor)
-    for preference, builder in zip(preferences, config.builders, strict=True):
+    for preference, builder, auth_data in zip(
+        preferences, config.builders, expected_auth_data, strict=True
+    ):
         assert preference.proposer_pubkey == duty.pubkey
         assert preference.max_execution_payment == str(
             vero.cli_args.builder_max_execution_payment
         )
         assert preference.auth.message == BuilderRequestAuth(
-            data="0x" + preference.url.removeprefix("https://").encode("ascii").hex(),
+            data=auth_data,
             slot=duty.slot,
         )
         assert (
