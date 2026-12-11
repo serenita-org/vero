@@ -291,6 +291,9 @@ class MultiBeaconNode:
         )
 
     async def submit_builder_preferences(self, **kwargs: Any) -> None:
+        if self.beacon_nodes_proposal:
+            kwargs["beacon_nodes"] = self.beacon_nodes_proposal
+
         await self._get_all_beacon_node_responses(
             func_name="submit_builder_preferences", **kwargs
         )
