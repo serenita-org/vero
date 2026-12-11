@@ -13,6 +13,8 @@ from schemas.validator import ValidatorIndexPubkey
 from services import BlockProposalService
 from tests.ssz_objects import BYTES_PER_BLS_SIGNATURE, ZERO_ROOT, ZERO_SIGNATURE
 
+BUILDER_URLS = ["https://builder-a.example.com", "https://builder-b.example.com"]
+
 
 @pytest.mark.parametrize(
     "enable_keymanager_api",
@@ -35,14 +37,18 @@ async def test_update_duties(
 
 
 @pytest.mark.parametrize(
-    "builder_urls",
-    [["https://builder-a.example.com", "https://builder-b.example.com"]],
+    ("beacon_node_mocks", "proposal_beacon_node_mocks", "builder_urls"),
+    [
+        pytest.param(2, 0, BUILDER_URLS, id="regular-beacon-nodes"),
+        pytest.param(2, 2, BUILDER_URLS, id="dedicated-proposal-beacon-nodes"),
+    ],
     indirect=True,
 )
 async def test_gloas_proposal_with_builders(
     block_proposal_service: BlockProposalService,
     beacon_chain: BeaconChain,
     beacon_node_mocks: list[aiointercept],
+    proposal_beacon_node_mocks: list[aiointercept],
     random_active_validator: ValidatorIndexPubkey,
     builder_urls: list[str],
     vero: Vero,
@@ -68,48 +74,60 @@ async def test_gloas_proposal_with_builders(
         slot=slot, duty=duty, randao_reveal=ZERO_SIGNATURE
     )
 
-    beacon_node_mock = beacon_node_mocks[0]
-    [preferences_request] = [
-        request
-        for (method, url), request in beacon_node_mock.ordered_requests
-        if method == "POST" and url.path == "/eth/v1/validator/builder_preferences"
-    ]
-    [produce_request] = [
-        request
-        for (method, url), request in beacon_node_mock.ordered_requests
-        if method == "POST" and url.path == f"/eth/v4/validator/blocks/{slot}"
-    ]
-    assert preferences_request.captured_body is not None
-    assert produce_request.captured_body is not None
-    preferences = msgspec.json.decode(
-        preferences_request.captured_body,
-        type=list[SchemaBeaconAPI.BuilderPreferencesEntry],
-    )
-    config = msgspec.json.decode(
-        produce_request.captured_body, type=SchemaBeaconAPI.BuilderConfig
-    )
+    proposal_nodes = proposal_beacon_node_mocks or beacon_node_mocks
+    preferences_path = "/eth/v1/validator/builder_preferences"
+    produce_path = f"/eth/v4/validator/blocks/{slot}"
+    for beacon_node_mock in [*beacon_node_mocks, *proposal_beacon_node_mocks]:
+        preferences_requests = [
+            request
+            for (method, url), request in beacon_node_mock.ordered_requests
+            if method == "POST" and url.path == preferences_path
+        ]
+        produce_requests = [
+            request
+            for (method, url), request in beacon_node_mock.ordered_requests
+            if method == "POST" and url.path == produce_path
+        ]
+        expected_count = 1 if beacon_node_mock in proposal_nodes else 0
+        assert len(preferences_requests) == expected_count, beacon_node_mock.server_url
+        assert len(produce_requests) == expected_count, beacon_node_mock.server_url
+        if expected_count == 0:
+            continue
 
-    assert [entry.url for entry in preferences] == builder_urls
-    assert [entry.url for entry in config.builders] == builder_urls
-    assert config.min_bid == str(vero.cli_args.builder_min_bid)
-    assert config.builder_boost_factor == str(vero.cli_args.builder_boost_factor)
-    for preference, builder in zip(preferences, config.builders, strict=True):
-        assert preference.proposer_pubkey == duty.pubkey
-        assert preference.max_execution_payment == str(
-            vero.cli_args.builder_max_execution_payment
+        [preferences_request] = preferences_requests
+        [produce_request] = produce_requests
+        assert preferences_request.captured_body is not None
+        assert produce_request.captured_body is not None
+        preferences = msgspec.json.decode(
+            preferences_request.captured_body,
+            type=list[SchemaBeaconAPI.BuilderPreferencesEntry],
         )
-        assert preference.auth.message == BuilderRequestAuth(
-            data="0x" + preference.url.removeprefix("https://").encode("ascii").hex(),
-            slot=duty.slot,
+        config = msgspec.json.decode(
+            produce_request.captured_body, type=SchemaBeaconAPI.BuilderConfig
         )
-        assert (
-            len(bytes.fromhex(preference.auth.signature.removeprefix("0x")))
-            == BYTES_PER_BLS_SIGNATURE
-        )
-        assert builder.auth == preference.auth
-        assert builder.max_execution_payment == preference.max_execution_payment
-        assert builder.min_bid == config.min_bid
-        assert builder.builder_boost_factor == config.builder_boost_factor
+
+        assert [entry.url for entry in preferences] == builder_urls
+        assert [entry.url for entry in config.builders] == builder_urls
+        assert config.min_bid == str(vero.cli_args.builder_min_bid)
+        assert config.builder_boost_factor == str(vero.cli_args.builder_boost_factor)
+        for preference, builder in zip(preferences, config.builders, strict=True):
+            assert preference.proposer_pubkey == duty.pubkey
+            assert preference.max_execution_payment == str(
+                vero.cli_args.builder_max_execution_payment
+            )
+            assert preference.auth.message == BuilderRequestAuth(
+                data="0x"
+                + preference.url.removeprefix("https://").encode("ascii").hex(),
+                slot=duty.slot,
+            )
+            assert (
+                len(bytes.fromhex(preference.auth.signature.removeprefix("0x")))
+                == BYTES_PER_BLS_SIGNATURE
+            )
+            assert builder.auth == preference.auth
+            assert builder.max_execution_payment == preference.max_execution_payment
+            assert builder.min_bid == config.min_bid
+            assert builder.builder_boost_factor == config.builder_boost_factor
 
 
 @pytest.mark.parametrize("fork", [pytest.param(Fork.FULU, id="Fulu")], indirect=True)
