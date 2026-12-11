@@ -416,6 +416,21 @@ def test_parse_cli_args(
         assert log_message in caplog.messages
 
 
+@pytest.mark.parametrize(
+    "fragment",
+    ["", "auth_data=0x1234", "0x", "0x1", "0xgg", "0x12 34", "0x" + "ab" * 4097],
+)
+def test_invalid_builder_auth_data(
+    fragment: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        parse_cli_args(
+            [*MINIMUM_ARG_LIST, f"--builder-urls=https://builder.example#{fragment}"]
+        )
+    assert exc_info.value.code == 2
+    assert "Builder URL auth_data must be 0x-prefixed hex" in capsys.readouterr().err
+
+
 def test_parse_cli_args_full_set() -> None:
     list_of_args = [
         "--network=custom",
@@ -429,7 +444,7 @@ def test_parse_cli_args_full_set() -> None:
         "--graffiti=test-graffiti",
         "--gas-limit=31000000",
         "--use-external-builder",
-        "--builder-urls=https://builder-1,https://builder-2",
+        "--builder-urls=https://builder-1#0xABcd,https://builder-2",
         "--builder-boost-factor=80",
         "--builder-min-bid=123",
         "--builder-max-execution-payment=456",
@@ -456,7 +471,7 @@ def test_parse_cli_args_full_set() -> None:
         "graffiti": b"test-graffiti".ljust(32, b"\x00"),
         "gas_limit": 31_000_000,
         "use_external_builder": True,
-        "builder_urls": ["https://builder-1", "https://builder-2"],
+        "builder_urls": ["https://builder-1#0xABcd", "https://builder-2"],
         "builder_boost_factor": 80,
         "builder_min_bid": 123,
         "builder_max_execution_payment": 456,

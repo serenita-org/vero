@@ -1,5 +1,6 @@
 import argparse
 import logging
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -47,6 +48,17 @@ def _validate_url(url: str) -> str:
     if not (parsed.scheme and parsed.netloc):
         raise ValueError(f"Invalid URL: {url}")
     return url
+
+
+def split_builder_url(url: str) -> tuple[str, str | None]:
+    base_url, separator, auth_data = url.partition("#")
+    if not separator:
+        return base_url, None
+    if re.fullmatch(r"0x(?:[0-9a-fA-F]{2}){1,4096}", auth_data) is None:
+        raise ValueError(
+            "Builder URL auth_data must be 0x-prefixed hex encoding 1 to 4096 bytes"
+        )
+    return base_url, auth_data.lower()
 
 
 def _validate_comma_separated_strings(
@@ -223,7 +235,7 @@ def get_parser() -> argparse.ArgumentParser:
         type=str,
         required=False,
         default="",
-        help="A comma-separated list of external builder URLs.",
+        help="A comma-separated list of external builder URLs. Append #0x followed by hex bytes to override a builder's auth data.",
     )
     parser.add_argument(
         "--builder-boost-factor",
@@ -360,14 +372,13 @@ def parse_cli_args(args: Sequence[str]) -> CLIArgs:
             beacon_node_urls_proposal, "Proposal beacon node URLs"
         )
 
-        builder_urls = [
-            _validate_url(url)
-            for url in _validate_comma_separated_strings(
-                input_string=parsed_args.builder_urls,
-                entity_name="Builder URL",
-                min_values_required=0,
-            )
-        ]
+        builder_urls = _validate_comma_separated_strings(
+            input_string=parsed_args.builder_urls,
+            entity_name="Builder URL",
+        )
+        for builder_url in builder_urls:
+            base_url, _ = split_builder_url(builder_url)
+            _validate_url(base_url)
 
         network = Network(parsed_args.network)
 

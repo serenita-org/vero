@@ -139,6 +139,11 @@ ___
 #### `--builder-urls`
 
 A comma-separated list of external builder URLs that connected beacon nodes contact for bids, e.g. `https://builder-a.com,https://builder-b.net`.
+
+Append a `#0x…` fragment to override a builder's request authentication data for all validators on this Vero instance.
+Vero uses hostname-derived authentication data for URLs without an override.
+
+See the [Sidecars section](../usage/mev.md#sidecars) for an example of an auth data override.
 ___
 
 #### `--builder-boost-factor`
