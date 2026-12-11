@@ -13,6 +13,8 @@ from schemas.validator import ValidatorIndexPubkey
 from services import BlockProposalService
 from tests.ssz_objects import BYTES_PER_BLS_SIGNATURE, ZERO_ROOT, ZERO_SIGNATURE
 
+BUILDER_URLS = ["https://builder-a.example.com", "https://builder-b.example.com"]
+
 
 @pytest.mark.parametrize(
     "enable_keymanager_api",
@@ -35,12 +37,13 @@ async def test_update_duties(
 
 
 @pytest.mark.parametrize(
-    "builder_urls",
-    [["https://builder-a.example.com", "https://builder-b.example.com"]],
+    ("beacon_node_mocks", "proposal_beacon_node_mocks", "builder_urls"),
+    [
+        pytest.param(2, 0, BUILDER_URLS, id="regular-beacon-nodes"),
+        pytest.param(2, 2, BUILDER_URLS, id="dedicated-proposal-beacon-nodes"),
+    ],
     indirect=True,
 )
-@pytest.mark.parametrize("beacon_node_mocks", [2], indirect=True)
-@pytest.mark.parametrize("proposal_beacon_node_mocks", [0, 2], indirect=True)
 async def test_gloas_proposal_with_builders(
     block_proposal_service: BlockProposalService,
     beacon_chain: BeaconChain,
