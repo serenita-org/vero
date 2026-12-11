@@ -1,10 +1,10 @@
-import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import msgspec
+import yaml
 from aiohttp.hdrs import CONTENT_TYPE
 from jsonschema import Draft202012Validator, FormatChecker
 from yarl import URL
@@ -105,7 +105,7 @@ def _validate_response_headers(
 class BeaconAPISpec:
     def __init__(self, path: Path) -> None:
         with path.open("rb") as spec_file:
-            self.spec: dict[str, Any] = json.load(spec_file)
+            self.spec: dict[str, Any] = yaml.safe_load(spec_file)
         assert self.spec["openapi"].startswith("3.1."), self.spec["openapi"]
 
     def operation_for(

@@ -8,6 +8,11 @@ on:
     # Runs every Monday at 02:34
     - cron: "34 2 * * 1"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Beacon APIs release tag (leave blank for master)
+        type: string
+        required: false
 
 jobs:
   beacon-api-spec:
@@ -24,16 +29,22 @@ jobs:
         with:
           activate-environment: true
 
-      - name: Download latest stable Beacon API spec
+      - name: Download Beacon API spec
+        env:
+          BEACON_API_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          curl --fail --location --silent --show-error \
-            https://github.com/ethereum/beacon-APIs/releases/latest/download/beacon-node-oapi.json \
-            --output "${RUNNER_TEMP}/beacon-node-oapi.json"
-          jq -r '"Beacon API: " + .info.version' "${RUNNER_TEMP}/beacon-node-oapi.json"
-          sha256sum "${RUNNER_TEMP}/beacon-node-oapi.json"
+          spec_url=https://ethereum.github.io/beacon-APIs/beacon-node-oapi.yaml
+          if [[ -n "$BEACON_API_RELEASE_TAG" ]]; then
+            encoded_tag=$(jq -rn --arg tag "$BEACON_API_RELEASE_TAG" '$tag | @uri')
+            spec_url="https://github.com/ethereum/beacon-APIs/releases/download/${encoded_tag}/beacon-node-oapi.yaml"
+          fi
+
+          printf 'Beacon API spec: %s\n' "$spec_url"
+          curl --fail --location --silent --show-error "$spec_url" \
+            --output "${RUNNER_TEMP}/beacon-node-oapi.yaml"
 
       - name: Test Vero against the Beacon API spec
         run: |
           uv sync
           uv run pytest tests \
-            --beacon-api-spec-path "${RUNNER_TEMP}/beacon-node-oapi.json"
+            --beacon-api-spec-path "${RUNNER_TEMP}/beacon-node-oapi.yaml"
