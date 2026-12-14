@@ -270,10 +270,10 @@ class MultiBeaconNode:
     ) -> SchemaBeaconAPI.GetProposerDutiesResponse:
         return await self.best_beacon_node.get_proposer_duties_v2(**kwargs)
 
-    async def prepare_beacon_proposer(self, **kwargs: Any) -> None:
+    async def prepare_beacon_proposer(self, data: list[dict[str, str]]) -> None:
         await self._get_all_beacon_node_responses(
             func_name="prepare_beacon_proposer",
-            **kwargs,
+            encoded_data=self._json_encoder.encode(data),
         )
 
     async def register_validator(self, **kwargs: Any) -> None:
@@ -418,10 +418,12 @@ class MultiBeaconNode:
     ) -> SchemaBeaconAPI.GetAttesterDutiesResponse:
         return await self.best_beacon_node.get_attester_duties(**kwargs)
 
-    async def prepare_beacon_committee_subscriptions(self, **kwargs: Any) -> None:
+    async def prepare_beacon_committee_subscriptions(
+        self, data: list[SchemaBeaconAPI.SubscribeToBeaconCommitteeSubnetRequestBody]
+    ) -> None:
         await self._get_all_beacon_node_responses(
             func_name="prepare_beacon_committee_subscriptions",
-            **kwargs,
+            encoded_data=self._json_encoder.encode(data),
         )
 
     async def produce_attestation_data_without_head_event(

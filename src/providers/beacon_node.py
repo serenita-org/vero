@@ -523,13 +523,11 @@ class BeaconNode(ApiClient):
             headers={ETH_CONSENSUS_VERSION: fork.value},
         )
 
-    async def prepare_beacon_committee_subscriptions(
-        self, data: list[SchemaBeaconAPI.SubscribeToBeaconCommitteeSubnetRequestBody]
-    ) -> None:
+    async def prepare_beacon_committee_subscriptions(self, encoded_data: bytes) -> None:
         await self._make_request(
             method="POST",
             endpoint="/eth/v1/validator/beacon_committee_subscriptions",
-            data=self.json_encoder.encode(data),
+            data=encoded_data,
         )
 
     async def prepare_sync_committee_subscriptions(
@@ -650,11 +648,11 @@ class BeaconNode(ApiClient):
             headers={ETH_CONSENSUS_VERSION: fork.value},
         )
 
-    async def prepare_beacon_proposer(self, data: list[dict[str, str]]) -> None:
+    async def prepare_beacon_proposer(self, encoded_data: bytes) -> None:
         await self._make_request(
             method="POST",
             endpoint="/eth/v1/validator/prepare_beacon_proposer",
-            data=self.json_encoder.encode(data),
+            data=encoded_data,
         )
 
     async def register_validator(
