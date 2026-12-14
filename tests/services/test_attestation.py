@@ -71,7 +71,7 @@ async def test_update_duties_refreshes_due_soon_first_without_emptying_slot(
         v for v in validators if v.status == ValidatorStatus.ACTIVE_ONGOING
     ]
     existing_duty = _attester_duty_with_proof(active_validators[0], existing_slot)
-    attestation_service.attester_duties[duty_epoch].add(existing_duty)
+    attestation_service.attester_duties[duty_epoch] = {existing_slot: {existing_duty}}
     attestation_service.attester_duties_dependent_roots[duty_epoch] = "0xold"
 
     new_due_soon = _base_attester_duty(active_validators[0], due_soon_slot)
@@ -137,9 +137,13 @@ async def test_update_duties_refreshes_due_soon_first_without_emptying_slot(
     assert attestation_service.has_duty_for_slot(due_soon_slot)
     assert not attestation_service.has_duty_for_slot(later_slot)
 
+    assert attestation_service._get_duties_for_slot(due_soon_slot) == {
+        new_due_soon_with_proof
+    }
     allow_later_refresh_to_finish.set()
     await update_task
 
+    assert not attestation_service.has_duty_for_slot(due_soon_slot)
     assert attestation_service.has_duty_for_slot(later_slot)
 
 
@@ -177,19 +181,9 @@ async def test_attest_if_not_yet_attested(
         v for v in validators if v.status == ValidatorStatus.ACTIVE_ONGOING
     )
 
-    attestation_service.attester_duties[duty_epoch].add(
-        SchemaBeaconAPI.AttesterDutyWithSelectionProof(
-            pubkey=first_active_validator.pubkey,
-            validator_index=str(first_active_validator.index),
-            committee_index=str(14),
-            committee_length=str(16),
-            committees_at_slot=str(20),
-            validator_committee_index=str(9),
-            slot=str(duty_slot),
-            is_aggregator=False,
-            selection_proof=os.urandom(96),
-        ),
-    )
+    attestation_service.attester_duties[duty_epoch] = {
+        duty_slot: {_attester_duty_with_proof(first_active_validator, duty_slot)}
+    }
     attestation_service._last_slot_duty_started_for = 0
     attestation_service._last_slot_duty_completed_for = 0
 

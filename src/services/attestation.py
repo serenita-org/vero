@@ -3,9 +3,9 @@ import contextlib
 import datetime as dt
 import time
 from collections import defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from types import TracebackType
-from typing import Self, Unpack
+from typing import TYPE_CHECKING, Self, Unpack
 from uuid import uuid4
 
 import msgspec
@@ -31,6 +31,10 @@ from spec.common import (
 )
 from spec.constants import TARGET_AGGREGATORS_PER_COMMITTEE
 from spec.slot_components import get_slot_component_duration_ms
+
+if TYPE_CHECKING:
+    from duty_types import AttesterDuties
+
 
 _PRODUCE_JOB_ID = "AttestationService.attest_if_not_yet_attested-slot-{duty_slot}"
 
@@ -74,11 +78,8 @@ class AttestationService(ValidatorDutyService):
             spec=self.spec,
         )
 
-        # Attester duties by epoch
-        self.attester_duties: defaultdict[
-            int,
-            set[SchemaBeaconAPI.AttesterDutyWithSelectionProof],
-        ] = defaultdict(set)
+        # Group duties by epoch and then by slot.
+        self.attester_duties: AttesterDuties = {}
         self.attester_duties_dependent_roots: dict[int, str] = dict()
 
         # We can publish an initial batch of signed attestations
@@ -88,9 +89,9 @@ class AttestationService(ValidatorDutyService):
 
     async def __aenter__(self) -> Self:
         try:
-            duties, dependent_roots = self.duty_cache.load_attester_duties()
-            self.attester_duties = defaultdict(set, duties)
-            self.attester_duties_dependent_roots = dependent_roots
+            self.attester_duties, self.attester_duties_dependent_roots = (
+                self.duty_cache.load_attester_duties()
+            )
         except Exception as e:
             self.logger.debug(f"Failed to load duties from cache: {e}")
         finally:
@@ -114,9 +115,20 @@ class AttestationService(ValidatorDutyService):
         except Exception as e:
             self.logger.warning(f"Failed to cache duties: {e}")
 
+    @staticmethod
+    def _index_duties_by_slot(
+        duties: Iterable[SchemaBeaconAPI.AttesterDutyWithSelectionProof],
+    ) -> dict[int, set[SchemaBeaconAPI.AttesterDutyWithSelectionProof]]:
+        indexed: defaultdict[
+            int, set[SchemaBeaconAPI.AttesterDutyWithSelectionProof]
+        ] = defaultdict(set)
+        for duty in duties:
+            indexed[int(duty.slot)].add(duty)
+        return indexed
+
     def has_duty_for_slot(self, slot: int) -> bool:
         epoch = slot // self.beacon_chain.SLOTS_PER_EPOCH
-        return any(int(duty.slot) == slot for duty in self.attester_duties[epoch])
+        return slot in self.attester_duties.get(epoch, {})
 
     async def on_new_slot(self, slot: int, is_new_epoch: bool) -> None:
         # Schedule attestation job at the attestation deadline in case
@@ -179,13 +191,7 @@ class AttestationService(ValidatorDutyService):
         self, slot: int
     ) -> set[SchemaBeaconAPI.AttesterDutyWithSelectionProof]:
         epoch = slot // self.beacon_chain.SLOTS_PER_EPOCH
-        slot_attester_duties = {
-            duty for duty in self.attester_duties[epoch] if int(duty.slot) == slot
-        }
-
-        for duty in slot_attester_duties:
-            self.attester_duties[epoch].remove(duty)
-        return slot_attester_duties
+        return self.attester_duties.get(epoch, {}).pop(slot, set())
 
     async def _produce_attestation_data(
         self, slot: int, head_event: SchemaBeaconAPI.HeadV2Event | None
@@ -415,7 +421,7 @@ class AttestationService(ValidatorDutyService):
             # This ensures finality checkpoints are confirmed and cached early
             # into the epoch, even with a low number of active validators.
             epoch = slot // self.beacon_chain.SLOTS_PER_EPOCH
-            if len(self.attester_duties[epoch]) > 0:
+            if self.attester_duties.get(epoch):
                 _ = await asyncio.wait_for(
                     self.attestation_data_provider.produce_attestation_data(
                         slot=slot,
@@ -720,27 +726,21 @@ class AttestationService(ValidatorDutyService):
                 else:
                     duties_due_later.append(duty)
 
-            refreshed_duties: set[SchemaBeaconAPI.AttesterDutyWithSelectionProof] = (
-                set()
+            refreshed_duties = self._index_duties_by_slot(
+                await self._get_duties_with_selection_proofs(duties=duties_due_soon)
             )
             if duties_due_soon:
-                refreshed_duties = set(
-                    await self._get_duties_with_selection_proofs(
-                        duties=duties_due_soon,
-                    )
-                )
                 self.attester_duties[epoch] = refreshed_duties
 
-            refreshed_duties.update(
-                await self._get_duties_with_selection_proofs(
-                    duties=duties_due_later,
-                )
+            # The batches cover disjoint slots. Preserve any slots consumed while awaiting proofs.
+            later_duties = await self._get_duties_with_selection_proofs(
+                duties=duties_due_later
             )
-
+            refreshed_duties.update(self._index_duties_by_slot(later_duties))
             self.attester_duties[epoch] = refreshed_duties
 
             self.logger.debug(
-                f"Updated duties for epoch {epoch} -> {len(self.attester_duties[epoch])} duties",
+                f"Updated duties for epoch {epoch} -> {sum(map(len, refreshed_duties.values()))} duties",
             )
 
             # Only set the dependent root value once all duties for the epoch have been

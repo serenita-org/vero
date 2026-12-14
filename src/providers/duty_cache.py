@@ -4,10 +4,11 @@ from typing import Annotated
 
 import msgspec
 
+from duty_types import AttesterDuties
 from schemas import SchemaBeaconAPI
+from spec.common import Epoch
 
 DutyDependentRoot = Annotated[str, msgspec.Meta(pattern="^0x[a-fA-F0-9]{64}$")]
-Epoch = Annotated[int, msgspec.Meta()]
 
 
 def _load_bytes_from_fp(fp: Path) -> bytes:
@@ -35,12 +36,12 @@ class DutyCache:
     def load_attester_duties(
         self,
     ) -> tuple[
-        dict[Epoch, set[SchemaBeaconAPI.AttesterDutyWithSelectionProof]],
+        AttesterDuties,
         dict[Epoch, DutyDependentRoot],
     ]:
         duties = msgspec.json.decode(
             _load_bytes_from_fp(self.data_dir / self.attester_duties_fname),
-            type=dict[Epoch, set[SchemaBeaconAPI.AttesterDutyWithSelectionProof]],
+            type=AttesterDuties,
         )
         dependent_roots = msgspec.json.decode(
             _load_bytes_from_fp(self.data_dir / self.attester_dep_roots_fname),
@@ -50,7 +51,7 @@ class DutyCache:
 
     def cache_attester_duties(
         self,
-        duties: dict[Epoch, set[SchemaBeaconAPI.AttesterDutyWithSelectionProof]],
+        duties: AttesterDuties,
         dependent_roots: dict[Epoch, DutyDependentRoot],
     ) -> None:
         _save_bytes_to_fp(

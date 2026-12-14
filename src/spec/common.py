@@ -1,6 +1,9 @@
 from hashlib import sha256
 from typing import Self
 
+Epoch = int
+Slot = int
+
 
 class Uint64(int):
     def __new__(cls, value: int | str = 0) -> Self:
