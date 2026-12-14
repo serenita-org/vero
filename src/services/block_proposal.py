@@ -206,7 +206,7 @@ class BlockProposalService(ValidatorDutyService):
                 del self.proposer_duties_dependent_roots[epoch]
 
     async def _update_duties(self) -> None:
-        _validator_indices = (
+        _validator_indices = set(
             self.validator_status_tracker_service.active_or_pending_indices
         )
         if len(_validator_indices) == 0:
