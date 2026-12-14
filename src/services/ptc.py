@@ -1,13 +1,13 @@
 import asyncio
 import contextlib
 import datetime as dt
-from collections import defaultdict
 from types import TracebackType
-from typing import Self, Unpack
+from typing import TYPE_CHECKING, Self, Unpack
 
 import msgspec
 from apscheduler.jobstores.base import JobLookupError
 
+from duty_types import index_duties_by_slot
 from observability import ErrorType
 from providers import BeaconNode
 from schemas import SchemaBeaconAPI, SchemaRemoteSigner
@@ -17,6 +17,10 @@ from services.validator_duty_service import (
 )
 from spec import preset_types
 from spec.slot_components import get_slot_component_duration_ms
+
+if TYPE_CHECKING:
+    from duty_types import PtcDuties
+
 
 _PRODUCE_JOB_ID = "PtcService.attest_if_not_yet_attested-slot-{duty_slot}"
 
@@ -33,11 +37,7 @@ class PtcService(ValidatorDutyService):
             / 1_000
         )
 
-        # PTC duties by epoch
-        self.ptc_duties: defaultdict[
-            int,
-            set[SchemaBeaconAPI.PtcDuty],
-        ] = defaultdict(set)
+        self.ptc_duties: PtcDuties = {}
         self.ptc_duties_dependent_roots: dict[int, str] = dict()
 
     async def __aenter__(self) -> Self:
@@ -54,7 +54,7 @@ class PtcService(ValidatorDutyService):
 
     def has_duty_for_slot(self, slot: int) -> bool:
         epoch = slot // self.beacon_chain.SLOTS_PER_EPOCH
-        return any(int(duty.slot) == slot for duty in self.ptc_duties[epoch])
+        return slot in self.ptc_duties.get(epoch, {})
 
     async def wait_for_duty_completion(self) -> None:
         # Not waiting for PTC duty completion during shutdown
@@ -126,13 +126,7 @@ class PtcService(ValidatorDutyService):
 
     def _get_duties_for_slot(self, slot: int) -> set[SchemaBeaconAPI.PtcDuty]:
         epoch = slot // self.beacon_chain.SLOTS_PER_EPOCH
-        slot_ptc_duties = {
-            duty for duty in self.ptc_duties[epoch] if int(duty.slot) == slot
-        }
-
-        for duty in slot_ptc_duties:
-            self.ptc_duties[epoch].remove(duty)
-        return slot_ptc_duties
+        return self.ptc_duties.get(epoch, {}).pop(slot, set())
 
     async def _attest(
         self,
@@ -310,10 +304,10 @@ class PtcService(ValidatorDutyService):
                 )
                 continue
 
-            self.ptc_duties[epoch] = set(response.data)
+            self.ptc_duties[epoch] = index_duties_by_slot(response.data)
 
             self.logger.debug(
-                f"Updated duties for epoch {epoch} -> {len(self.ptc_duties[epoch])} duties",
+                f"Updated duties for epoch {epoch} -> {sum(map(len, self.ptc_duties[epoch].values()))} duties",
             )
 
             # Only set the dependent root value once all duties for the epoch have been

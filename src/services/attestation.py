@@ -2,8 +2,7 @@ import asyncio
 import contextlib
 import datetime as dt
 import time
-from collections import defaultdict
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator
 from types import TracebackType
 from typing import TYPE_CHECKING, Self, Unpack
 from uuid import uuid4
@@ -11,6 +10,7 @@ from uuid import uuid4
 import msgspec
 from apscheduler.jobstores.base import JobLookupError
 
+from duty_types import index_duties_by_slot
 from observability import ErrorType, HandledRuntimeError
 from providers import AttestationDataProvider
 from schemas import SchemaBeaconAPI, SchemaRemoteSigner, SchemaShared
@@ -114,17 +114,6 @@ class AttestationService(ValidatorDutyService):
             )
         except Exception as e:
             self.logger.warning(f"Failed to cache duties: {e}")
-
-    @staticmethod
-    def _index_duties_by_slot(
-        duties: Iterable[SchemaBeaconAPI.AttesterDutyWithSelectionProof],
-    ) -> dict[int, set[SchemaBeaconAPI.AttesterDutyWithSelectionProof]]:
-        indexed: defaultdict[
-            int, set[SchemaBeaconAPI.AttesterDutyWithSelectionProof]
-        ] = defaultdict(set)
-        for duty in duties:
-            indexed[int(duty.slot)].add(duty)
-        return indexed
 
     def has_duty_for_slot(self, slot: int) -> bool:
         epoch = slot // self.beacon_chain.SLOTS_PER_EPOCH
@@ -726,7 +715,7 @@ class AttestationService(ValidatorDutyService):
                 else:
                     duties_due_later.append(duty)
 
-            refreshed_duties = self._index_duties_by_slot(
+            refreshed_duties = index_duties_by_slot(
                 await self._get_duties_with_selection_proofs(duties=duties_due_soon)
             )
             if duties_due_soon:
@@ -736,7 +725,7 @@ class AttestationService(ValidatorDutyService):
             later_duties = await self._get_duties_with_selection_proofs(
                 duties=duties_due_later
             )
-            refreshed_duties.update(self._index_duties_by_slot(later_duties))
+            refreshed_duties.update(index_duties_by_slot(later_duties))
             self.attester_duties[epoch] = refreshed_duties
 
             self.logger.debug(
