@@ -38,11 +38,9 @@ def _sign_messages_in_separate_process(
     messages: list[SchemaRemoteSigner.SignableMessageT],
     identifiers: list[str],
     batch_size: int,
-) -> list[tuple[SchemaRemoteSigner.SignableMessageT, str, str]]:
-    async def _sign_messages() -> list[
-        tuple[SchemaRemoteSigner.SignableMessageT, str, str]
-    ]:
-        results = []
+) -> list[str]:
+    async def _sign_messages() -> list[str]:
+        signatures: list[str] = []
         async with RemoteSigner(
             url=remote_signer_url, vero=None, process_pool_executor=None
         ) as signer:
@@ -57,8 +55,9 @@ def _sign_messages_in_separate_process(
                         strict=True,
                     )
                 ]
-                results.extend(await asyncio.gather(*tasks))
-        return results
+                batch = await asyncio.gather(*tasks)
+                signatures.extend(signature for _, signature, _ in batch)
+        return signatures
 
     return asyncio.run(_sign_messages())
 
@@ -301,7 +300,7 @@ class RemoteSigner(SignatureProvider):
         # process to avoid blocking the event loop for too long
         loop = asyncio.get_running_loop()
         self.logger.debug(f"Signing {len(messages)} messages in a separate process")
-        return await loop.run_in_executor(
+        signatures = await loop.run_in_executor(
             self.process_pool_executor,
             functools.partial(
                 _sign_messages_in_separate_process,
@@ -311,6 +310,7 @@ class RemoteSigner(SignatureProvider):
                 batch_size=batch_size,
             ),
         )
+        return list(zip(messages, signatures, identifiers, strict=True))
 
     async def get_healthcheck_status(self) -> None:
         _endpoint = "/healthcheck"

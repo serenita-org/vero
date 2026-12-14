@@ -1,9 +1,13 @@
 import asyncio
+from concurrent.futures import ProcessPoolExecutor
+from typing import Any
 
 import pytest
-from aiointercept import aiointercept
+from aiointercept import CallbackResult, aiointercept
+from yarl import URL
 
 from providers import RemoteSigner, Vero
+from schemas import SchemaRemoteSigner
 
 
 async def test_remote_signer_healthcheck_not_supported(
@@ -32,3 +36,47 @@ async def test_remote_signer_healthcheck_not_supported(
         # The task should no longer run
         assert len(vero.task_manager._tasks) == 0
         assert poll_health_task.done()
+
+
+async def test_sign_in_batches_preserves_signature_associations(
+    process_pool_executor: ProcessPoolExecutor,
+    remote_signer_mock: aiointercept,
+) -> None:
+    fork_info = SchemaRemoteSigner.ForkInfo(
+        fork=SchemaRemoteSigner.Fork("0x05000000", "0x06000000", "0"),
+        genesis_validators_root="0x" + "00" * 32,
+    )
+    messages = [
+        SchemaRemoteSigner.AggregationSlotSignableMessage(
+            fork_info=fork_info, aggregation_slot=SchemaRemoteSigner.Slot(slot)
+        )
+        for slot in ("1", "2", "3")
+    ]
+    identifiers = ["alice", "bob", "carol"]
+    second_response = asyncio.Event()
+
+    async def sign(url: URL, **kwargs: Any) -> CallbackResult:
+        slot = kwargs["json"]["aggregation_slot"]["slot"]
+        # Bob responds before Alice. Carol is alone in the final batch.
+        if slot == "1":
+            await asyncio.wait_for(second_response.wait(), timeout=5)
+        elif slot == "2":
+            second_response.set()
+        return CallbackResult(body=f"{url.name}-slot-{slot}")
+
+    signer_url = remote_signer_mock.server_url
+    for identifier in identifiers:
+        remote_signer_mock.post(
+            f"{signer_url}/api/v1/eth2/sign/{identifier}", callback=sign
+        )
+
+    signer = RemoteSigner(
+        url=signer_url, vero=None, process_pool_executor=process_pool_executor
+    )
+    results = await signer.sign_in_batches(messages, identifiers, batch_size=2)
+
+    assert results == [
+        (messages[0], "alice-slot-1", "alice"),
+        (messages[1], "bob-slot-2", "bob"),
+        (messages[2], "carol-slot-3", "carol"),
+    ]
