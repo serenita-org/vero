@@ -183,10 +183,23 @@ class ExecutionPayloadEnvelope(SSZObject):
         return SSZObject(signed.codec, signed)
 
 
+class PayloadAttestationData(SSZObject):
+    @property
+    def beacon_block_root(self) -> bytes:
+        return cast("bytes", self._data.field("beacon_block_root"))
+
+    @property
+    def payload_present(self) -> bool:
+        return cast("bool", self._data.field("payload_present"))
+
+    @property
+    def blob_data_available(self) -> bool:
+        return cast("bool", self._data.field("blob_data_available"))
+
+
 # These outbound containers need no field projections in Vero.
 AggregateAndProof = SSZObject
 ContributionAndProof = SSZObject
-PayloadAttestationData = SSZObject
 PayloadAttestationMessage = SSZObject
 SignedAggregateAndProof = SSZObject
 SignedBeaconBlock = SSZObject
