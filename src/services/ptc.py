@@ -15,7 +15,7 @@ from services.validator_duty_service import (
     ValidatorDutyService,
     ValidatorDutyServiceOptions,
 )
-from spec import preset_types
+from spec import PayloadAttestationData, preset_types
 from spec.slot_components import get_slot_component_duration_ms
 
 _PRODUCE_JOB_ID = "PtcService.attest_if_not_yet_attested-slot-{duty_slot}"
@@ -100,7 +100,7 @@ class PtcService(ValidatorDutyService):
         await self.attest_if_not_yet_attested(
             slot=int(event.slot),
             payload_available_event=event,
-            beacon_node=beacon_node,
+            event_beacon_node=beacon_node,
         )
 
     async def handle_head_event(
@@ -137,30 +137,18 @@ class PtcService(ValidatorDutyService):
     async def _attest(
         self,
         slot: int,
-        payload_available_event: SchemaBeaconAPI.ExecutionPayloadAvailableEvent | None,
-        beacon_node: BeaconNode | None,
         duties: set[SchemaBeaconAPI.PtcDuty],
+        payload_att_data: PayloadAttestationData | None,
     ) -> None:
-        self.logger.debug(
-            f"Attesting for {slot=}, {payload_available_event=}, {len(duties)} duties",
-        )
-        self._last_slot_duty_started_for = slot
-
-        payload_att_data = (
-            await self.multi_beacon_node.produce_payload_attestation_data(
-                slot=slot,
-                beacon_node=beacon_node,
-            )
-        )
-
+        self.logger.debug(f"Attesting for {slot=}, {len(duties)} duties")
         if payload_att_data is None:
-            # No usable data was returned -> no payload attestation to cast.
-            if payload_available_event is not None:
-                # We received an EPA event for this slot, but no payload attestation data.
-                self.logger.warning(
-                    "No payload attestation data received from EPA-emitting node"
+            payload_att_data = (
+                await self.multi_beacon_node.produce_payload_attestation_data(
+                    slot=slot,
                 )
-            return
+            )
+            if payload_att_data is None:
+                return
 
         # Sign and publish as signed messages become available.
         message = SchemaRemoteSigner.PayloadAttestationSignableMessage(
@@ -226,16 +214,9 @@ class PtcService(ValidatorDutyService):
         slot: int,
         payload_available_event: SchemaBeaconAPI.ExecutionPayloadAvailableEvent
         | None = None,
-        beacon_node: BeaconNode | None = None,
+        event_beacon_node: BeaconNode | None = None,
     ) -> None:
-        """
-        We either
-        a) call this function at the PTC deadline without a payload_available_event
-        or b) call this function when we see the first payload_available event for the slot.
-
-        If we see an event in time, we cancel the scheduled function call
-        at the PTC deadline.
-        """
+        """Attest early for a fully available block, otherwise use the deadline."""
         if slot <= self._last_slot_duty_started_for:
             raise RuntimeError(
                 f"Not attesting to slot {slot} - already started PTC attesting to slot {self._last_slot_duty_started_for}"
@@ -246,21 +227,79 @@ class PtcService(ValidatorDutyService):
                 f"Invalid slot for PTC attestation: {slot}. Current slot: {self.beacon_chain.current_slot}"
             )
 
+        payload_att_data = None
         if payload_available_event is not None:
+            if event_beacon_node is None:
+                raise RuntimeError(
+                    "event_beacon_node must be provided with payload_available_event"
+                )
+
+            if not self.has_duty_for_slot(slot):
+                return
+
+            payload_att_data = (
+                await self.multi_beacon_node.produce_payload_attestation_data(
+                    slot=slot,
+                    beacon_node=event_beacon_node,
+                )
+            )
+            # The deadline or another event may have claimed the duties while we waited.
+            if (
+                slot <= self._last_slot_duty_started_for
+                or slot != self.beacon_chain.current_slot
+            ):
+                self.logger.debug(
+                    f"Duties for {slot=} claimed while waiting for event node data"
+                )
+                return
+            if payload_att_data is None:
+                self.logger.warning(
+                    f"EPA event-emitting beacon node ({event_beacon_node.netloc}) "
+                    f"returned no payload attestation data for {slot=}; "
+                    f"deferring to deadline"
+                )
+                return
+
+            event_root = bytes.fromhex(
+                payload_available_event.block_root.removeprefix("0x")
+            )
+            if payload_att_data.beacon_block_root != event_root:
+                self.logger.warning(
+                    f"EPA event-emitting beacon node ({event_beacon_node.netloc}) "
+                    f"attestation data for a different block root "
+                    f"than the EPA event for {slot=}; "
+                    f"node=0x{payload_att_data.beacon_block_root.hex()} "
+                    f"event={payload_available_event.block_root}"
+                )
+                return
+
+            if not payload_att_data.payload_present:
+                self.logger.warning(
+                    f"EPA event-emitting beacon node ({event_beacon_node.netloc}) "
+                    f"reports no payload for {slot=}; deferring to deadline"
+                )
+                return
+
+            if not payload_att_data.blob_data_available:
+                self.logger.warning(
+                    f"EPA event-emitting beacon node ({event_beacon_node.netloc}) "
+                    f"reports no blob data for {slot=}; deferring to deadline"
+                )
+                return
+
             with contextlib.suppress(JobLookupError):
                 self.scheduler.remove_job(
                     job_id=_PRODUCE_JOB_ID.format(duty_slot=slot),
                 )
 
         duties = self._get_duties_for_slot(slot)
-
-        if len(duties) > 0:
+        if duties:
+            self._last_slot_duty_started_for = slot
             try:
                 await self._attest(
                     slot=slot,
-                    payload_available_event=payload_available_event,
-                    beacon_node=beacon_node,
                     duties=duties,
+                    payload_att_data=payload_att_data,
                 )
             finally:
                 self._last_slot_duty_completed_for = slot
