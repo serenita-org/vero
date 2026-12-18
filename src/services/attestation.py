@@ -599,13 +599,19 @@ class AttestationService(ValidatorDutyService):
             signable_messages = []
             identifiers = []
 
+            # Repeated references are serialized only once for the signing worker.
+            messages_by_slot: dict[
+                str, SchemaRemoteSigner.AggregationSlotSignableMessage
+            ] = {}
             for duty in duties:
-                signable_messages.append(
-                    SchemaRemoteSigner.AggregationSlotSignableMessage(
-                        fork_info=_fork_info,
-                        aggregation_slot=SchemaRemoteSigner.Slot(slot=str(duty.slot)),
-                    ),
-                )
+                if duty.slot not in messages_by_slot:
+                    messages_by_slot[duty.slot] = (
+                        SchemaRemoteSigner.AggregationSlotSignableMessage(
+                            fork_info=_fork_info,
+                            aggregation_slot=SchemaRemoteSigner.Slot(slot=duty.slot),
+                        )
+                    )
+                signable_messages.append(messages_by_slot[duty.slot])
                 identifiers.append(duty.pubkey)
 
             signatures = await self.signature_provider.sign_in_batches(
