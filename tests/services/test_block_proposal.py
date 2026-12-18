@@ -58,9 +58,9 @@ async def test_gloas_proposal_with_builders(
         validator_index=str(random_active_validator.index),
         slot=str(slot),
     )
-    block_proposal_service.proposer_duties[slot // beacon_chain.SLOTS_PER_EPOCH].add(
-        duty
-    )
+    block_proposal_service.proposer_duties[slot // beacon_chain.SLOTS_PER_EPOCH] = {
+        slot: {duty}
+    }
     await block_proposal_service.multi_builder.cache_bid_request_auth_data(
         proposer_duty=duty, signature_provider=block_proposal_service.signature_provider
     )
@@ -280,13 +280,15 @@ async def test_publish_block(
 
     block_proposal_service.proposer_duties[
         duty_slot // beacon_chain.SLOTS_PER_EPOCH
-    ].add(
-        SchemaBeaconAPI.ProposerDuty(
-            pubkey=random_active_validator.pubkey,
-            validator_index=str(random_active_validator.index),
-            slot=str(duty_slot),
-        ),
-    )
+    ] = {
+        duty_slot: {
+            SchemaBeaconAPI.ProposerDuty(
+                pubkey=random_active_validator.pubkey,
+                validator_index=str(random_active_validator.index),
+                slot=str(duty_slot),
+            )
+        }
+    }
     block_proposal_service._last_slot_duty_started_for = 0
     block_proposal_service._last_slot_duty_completed_for = 0
 
@@ -409,13 +411,15 @@ async def test_block_proposal_beacon_node_urls_proposal(
 
     block_proposal_service.proposer_duties[
         duty_slot // beacon_chain.SLOTS_PER_EPOCH
-    ].add(
-        SchemaBeaconAPI.ProposerDuty(
-            pubkey=random_active_validator.pubkey,
-            validator_index=str(random_active_validator.index),
-            slot=str(duty_slot),
-        ),
-    )
+    ] = {
+        duty_slot: {
+            SchemaBeaconAPI.ProposerDuty(
+                pubkey=random_active_validator.pubkey,
+                validator_index=str(random_active_validator.index),
+                slot=str(duty_slot),
+            )
+        }
+    }
 
     # Wait for duty slot
     await asyncio.sleep(max(0.0, -beacon_chain.time_since_slot_start(duty_slot)))
@@ -426,3 +430,15 @@ async def test_block_proposal_beacon_node_urls_proposal(
         assert any(_override_log_string in m for m in caplog.messages)
     else:
         assert all(_override_log_string not in m for m in caplog.messages)
+
+
+async def test_conflicting_proposers_for_slot(
+    block_proposal_service: BlockProposalService,
+) -> None:
+    duties = {
+        SchemaBeaconAPI.ProposerDuty(pubkey=key, validator_index=str(i), slot="1")
+        for i, key in enumerate(("alice", "bob"))
+    }
+    block_proposal_service.proposer_duties[0] = {1: duties}
+    with pytest.raises(RuntimeError, match="Unexpected number of proposer duties"):
+        block_proposal_service.duty_for_slot(1)

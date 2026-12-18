@@ -1,9 +1,9 @@
 import asyncio
 import contextlib
 import time
-from collections import defaultdict
+from itertools import chain
 from types import TracebackType
-from typing import Self, Unpack
+from typing import TYPE_CHECKING, Self, Unpack
 
 from opentelemetry import trace
 from opentelemetry.trace import (
@@ -12,6 +12,7 @@ from opentelemetry.trace import (
     TraceFlags,
 )
 
+from duty_types import index_duties_by_slot
 from observability import ErrorType, HandledRuntimeError
 from providers import BeaconNode, MultiBuilder
 from providers._headers import ContentType
@@ -25,6 +26,9 @@ from spec import BeaconBlock
 from spec.slot_components import get_slot_component_duration_ms
 from spec.ssz import ExecutionPayloadEnvelope, SSZObject
 from spec.utils import encode_graffiti
+
+if TYPE_CHECKING:
+    from duty_types import ProposerDuties
 
 # BUILDER_INDEX_SELF_BUILD = UINT64_MAX
 BUILDER_INDEX_SELF_BUILD = 2**64 - 1
@@ -54,19 +58,16 @@ class BlockProposalService(ValidatorDutyService):
         )
         self._block_production_soft_timeout = 1 / 2 * attestation_due_s
 
-        # Proposer duty by epoch
-        self.proposer_duties: defaultdict[int, set[SchemaBeaconAPI.ProposerDuty]] = (
-            defaultdict(set)
-        )
+        self.proposer_duties: ProposerDuties = {}
         self.proposer_duties_dependent_roots: dict[int, str] = dict()
 
         self.randao_reveal_cache: dict[tuple[int, str], str] = dict()
 
     async def __aenter__(self) -> Self:
         try:
-            duties, dependent_roots = self.duty_cache.load_proposer_duties()
-            self.proposer_duties = defaultdict(set, duties)
-            self.proposer_duties_dependent_roots = dependent_roots
+            self.proposer_duties, self.proposer_duties_dependent_roots = (
+                self.duty_cache.load_proposer_duties()
+            )
         except Exception as e:
             self.logger.debug(f"Failed to load duties from cache: {e}")
         finally:
@@ -99,21 +100,14 @@ class BlockProposalService(ValidatorDutyService):
             return self._last_slot_duty_started_for
 
         current_slot = self.beacon_chain.current_slot
-        min_duty_slots_per_epoch = (
-            min(
-                (
-                    int(d.slot)
-                    for d in duties
-                    if int(d.slot) > self._last_slot_duty_started_for
-                    and int(d.slot) > current_slot
-                ),
-                default=None,
-            )
-            for duties in self.proposer_duties.values()
-            if duties
-        )
+        after = max(current_slot, self._last_slot_duty_started_for)
         return min(
-            (slot for slot in min_duty_slots_per_epoch if slot is not None),
+            (
+                slot
+                for by_slot in self.proposer_duties.values()
+                for slot in by_slot
+                if slot > after
+            ),
             default=None,
         )
 
@@ -126,10 +120,8 @@ class BlockProposalService(ValidatorDutyService):
 
     def duty_for_slot(self, slot: int) -> SchemaBeaconAPI.ProposerDuty | None:
         duty_epoch = slot // self.beacon_chain.SLOTS_PER_EPOCH
-        slot_proposer_duties = [
-            duty for duty in self.proposer_duties[duty_epoch] if int(duty.slot) == slot
-        ]
-        if len(slot_proposer_duties) == 0:
+        slot_proposer_duties = self.proposer_duties.get(duty_epoch, {}).get(slot)
+        if not slot_proposer_duties:
             return None
 
         if len(slot_proposer_duties) != 1:
@@ -137,7 +129,7 @@ class BlockProposalService(ValidatorDutyService):
                 f"Unexpected number of proposer duties ({len(slot_proposer_duties)}): {slot_proposer_duties}"
             )
 
-        return next(d for d in slot_proposer_duties)
+        return next(iter(slot_proposer_duties))
 
     def has_duty_for_slot(self, slot: int) -> bool:
         return self.duty_for_slot(slot) is not None
@@ -230,14 +222,16 @@ class BlockProposalService(ValidatorDutyService):
             )
 
             current_slot = self.beacon_chain.current_slot  # Cache property value
-            self.proposer_duties[epoch] = {
+            duties = {
                 d
                 for d in fetched_duties
                 if int(d.slot) >= current_slot
                 and int(d.validator_index) in _validator_indices
             }
 
-            for duty in sorted(self.proposer_duties[epoch], key=lambda d: int(d.slot)):
+            self.proposer_duties[epoch] = index_duties_by_slot(duties)
+
+            for duty in sorted(duties, key=lambda d: int(d.slot)):
                 self.logger.info(
                     f"Upcoming block proposal duty at slot {duty.slot} for validator {duty.validator_index}",
                 )
@@ -249,12 +243,12 @@ class BlockProposalService(ValidatorDutyService):
                             proposer_duty=duty,
                             signature_provider=self.signature_provider,
                         )
-                        for duty in self.proposer_duties[epoch]
+                        for duty in duties
                     )
                 )
 
             self.logger.debug(
-                f"Updated duties for epoch {epoch} -> {len(self.proposer_duties[epoch])}",
+                f"Updated duties for epoch {epoch} -> {len(duties)}",
             )
 
         self._prune_duties()
@@ -389,7 +383,7 @@ class BlockProposalService(ValidatorDutyService):
                 # Pre-Gloas proposal, not submitting preferences
                 continue
 
-            for duty in proposer_duties:
+            for duty in chain.from_iterable(proposer_duties.values()):
                 if int(duty.slot) < current_slot:
                     continue
 
@@ -431,7 +425,7 @@ class BlockProposalService(ValidatorDutyService):
                 slot=self.beacon_chain.SLOTS_PER_EPOCH * epoch
             )
             messages_to_sign = []
-            for duty in proposer_duties:
+            for duty in chain.from_iterable(proposer_duties.values()):
                 if int(duty.slot) <= current_slot:
                     continue
 
@@ -923,7 +917,7 @@ class BlockProposalService(ValidatorDutyService):
             return
 
         epoch = slot // self.beacon_chain.SLOTS_PER_EPOCH
-        self.proposer_duties[epoch].remove(duty)
+        del self.proposer_duties[epoch][slot]
 
         try:
             await self._propose_block(slot=slot, duty=duty)

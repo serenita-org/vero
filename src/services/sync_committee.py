@@ -1,10 +1,9 @@
 import asyncio
 import contextlib
 import datetime as dt
-from collections import defaultdict
 from collections.abc import AsyncIterator
 from types import TracebackType
-from typing import Self, Unpack
+from typing import TYPE_CHECKING, Self, Unpack
 from uuid import uuid4
 
 import msgspec
@@ -28,6 +27,10 @@ from spec.constants import (
     TARGET_AGGREGATORS_PER_SYNC_SUBCOMMITTEE,
 )
 from spec.slot_components import get_slot_component_duration_ms
+
+if TYPE_CHECKING:
+    from duty_types import SyncDuties
+
 
 _PRODUCE_JOB_ID = "SyncCommitteeService.produce_sync_message-slot-{duty_slot}"
 
@@ -73,10 +76,7 @@ class SyncCommitteeService(ValidatorDutyService):
             self.spec.EPOCHS_PER_SYNC_COMMITTEE_PERIOD
         )
 
-        # Sync duties by sync committee period
-        self.sync_duties: defaultdict[int, list[SchemaBeaconAPI.SyncDuty]] = (
-            defaultdict(list)
-        )
+        self.sync_duties: SyncDuties = {}
 
         # We can publish an initial batch of signed sync messages
         # quickly even if we are still waiting for others to be
@@ -85,8 +85,7 @@ class SyncCommitteeService(ValidatorDutyService):
 
     async def __aenter__(self) -> Self:
         try:
-            duties = self.duty_cache.load_sync_duties()
-            self.sync_duties = defaultdict(list, duties)
+            self.sync_duties = self.duty_cache.load_sync_duties()
         except Exception as e:
             self.logger.debug(f"Failed to load duties from cache: {e}")
         finally:
@@ -120,7 +119,7 @@ class SyncCommitteeService(ValidatorDutyService):
 
         sync_period = self.compute_sync_period_for_epoch(epoch)
 
-        return len(self.sync_duties[sync_period]) > 0
+        return len(self.sync_duties.get(sync_period, [])) > 0
 
     async def on_new_slot(self, slot: int, is_new_epoch: bool) -> None:
         # Schedule sync message job at the deadline in case
@@ -302,7 +301,7 @@ class SyncCommitteeService(ValidatorDutyService):
             self.prepare_and_aggregate_sync_messages(
                 duty_slot=duty_slot,
                 beacon_block_root=beacon_block_root,
-                sync_duties=self.sync_duties[sync_period],
+                sync_duties=self.sync_duties.get(sync_period, []),
             ),
         )
 
@@ -347,7 +346,7 @@ class SyncCommitteeService(ValidatorDutyService):
                 pubkey=d.pubkey,
                 status=SchemaBeaconAPI.ValidatorStatus.ACTIVE_ONGOING,
             )
-            for d in self.sync_duties[sync_period]
+            for d in self.sync_duties.get(sync_period, [])
         }
 
         if head_event is not None:

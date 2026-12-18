@@ -4,10 +4,10 @@ from typing import Annotated
 
 import msgspec
 
-from schemas import SchemaBeaconAPI
+from duty_types import AttesterDuties, ProposerDuties, SyncDuties
+from spec.common import Epoch
 
 DutyDependentRoot = Annotated[str, msgspec.Meta(pattern="^0x[a-fA-F0-9]{64}$")]
-Epoch = Annotated[int, msgspec.Meta()]
 
 
 def _load_bytes_from_fp(fp: Path) -> bytes:
@@ -35,12 +35,12 @@ class DutyCache:
     def load_attester_duties(
         self,
     ) -> tuple[
-        dict[Epoch, set[SchemaBeaconAPI.AttesterDutyWithSelectionProof]],
+        AttesterDuties,
         dict[Epoch, DutyDependentRoot],
     ]:
         duties = msgspec.json.decode(
             _load_bytes_from_fp(self.data_dir / self.attester_duties_fname),
-            type=dict[Epoch, set[SchemaBeaconAPI.AttesterDutyWithSelectionProof]],
+            type=AttesterDuties,
         )
         dependent_roots = msgspec.json.decode(
             _load_bytes_from_fp(self.data_dir / self.attester_dep_roots_fname),
@@ -50,7 +50,7 @@ class DutyCache:
 
     def cache_attester_duties(
         self,
-        duties: dict[Epoch, set[SchemaBeaconAPI.AttesterDutyWithSelectionProof]],
+        duties: AttesterDuties,
         dependent_roots: dict[Epoch, DutyDependentRoot],
     ) -> None:
         _save_bytes_to_fp(
@@ -65,12 +65,12 @@ class DutyCache:
     def load_proposer_duties(
         self,
     ) -> tuple[
-        dict[Epoch, set[SchemaBeaconAPI.ProposerDuty]],
+        ProposerDuties,
         dict[Epoch, DutyDependentRoot],
     ]:
         duties = msgspec.json.decode(
             _load_bytes_from_fp(self.data_dir / self.proposer_duties_fname),
-            type=dict[Epoch, set[SchemaBeaconAPI.ProposerDuty]],
+            type=ProposerDuties,
         )
         dependent_roots = msgspec.json.decode(
             _load_bytes_from_fp(self.data_dir / self.proposer_dep_roots_fname),
@@ -80,7 +80,7 @@ class DutyCache:
 
     def cache_proposer_duties(
         self,
-        duties: dict[Epoch, set[SchemaBeaconAPI.ProposerDuty]],
+        duties: ProposerDuties,
         dependent_roots: dict[Epoch, DutyDependentRoot],
     ) -> None:
         _save_bytes_to_fp(
@@ -92,15 +92,15 @@ class DutyCache:
             fp=self.data_dir / self.proposer_dep_roots_fname,
         )
 
-    def load_sync_duties(self) -> dict[Epoch, list[SchemaBeaconAPI.SyncDuty]]:
+    def load_sync_duties(self) -> SyncDuties:
         return msgspec.json.decode(
             _load_bytes_from_fp(self.data_dir / self.sync_duties_fname),
-            type=dict[Epoch, list[SchemaBeaconAPI.SyncDuty]],
+            type=SyncDuties,
         )
 
     def cache_sync_duties(
         self,
-        duties: dict[Epoch, list[SchemaBeaconAPI.SyncDuty]],
+        duties: SyncDuties,
     ) -> None:
         _save_bytes_to_fp(
             bytes_=self.json_encoder.encode(duties),

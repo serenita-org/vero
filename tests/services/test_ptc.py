@@ -53,13 +53,15 @@ async def test_attest_if_not_yet_attested(
     first_active_validator = next(
         v for v in validators if v.status == ValidatorStatus.ACTIVE_ONGOING
     )
-    ptc_service.ptc_duties[duty_epoch].add(
-        SchemaBeaconAPI.PtcDuty(
-            pubkey=first_active_validator.pubkey,
-            validator_index=str(first_active_validator.index),
-            slot=str(duty_slot),
-        ),
-    )
+    ptc_service.ptc_duties[duty_epoch] = {
+        duty_slot: {
+            SchemaBeaconAPI.PtcDuty(
+                pubkey=first_active_validator.pubkey,
+                validator_index=str(first_active_validator.index),
+                slot=str(duty_slot),
+            )
+        }
+    }
 
     ptc_service._last_slot_duty_started_for = 0
     ptc_service._last_slot_duty_completed_for = 0
