@@ -108,16 +108,23 @@ class PtcService(ValidatorDutyService):
     ) -> None:
         event_slot = int(event.data.slot)
         epoch = event_slot // self.beacon_chain.SLOTS_PER_EPOCH
+        gloas_fork_epoch = self.beacon_chain.GLOAS_FORK_EPOCH
 
-        if epoch < self.beacon_chain.GLOAS_FORK_EPOCH:
+        if epoch < gloas_fork_epoch:
             return
 
-        if (
-            event.data.current_epoch_dependent_root
-            != self.ptc_duties_dependent_roots.get(epoch)
-        ) or (
-            event.data.next_epoch_dependent_root
-            != self.ptc_duties_dependent_roots.get(epoch + 1)
+        next_epoch_dependent_root = event.data.next_epoch_dependent_root
+        # Activation-epoch PTC duties depend on balances updated at the end of
+        # the previous epoch, so their dependent root is one epoch more recent.
+        current_ptc_dependent_root = (
+            next_epoch_dependent_root
+            if epoch == gloas_fork_epoch
+            else event.data.current_epoch_dependent_root
+        )
+        if current_ptc_dependent_root != self.ptc_duties_dependent_roots.get(
+            epoch
+        ) or next_epoch_dependent_root != self.ptc_duties_dependent_roots.get(
+            epoch + 1
         ):
             self.logger.info(
                 "Head event duty dependent root mismatch -> updating duties",
