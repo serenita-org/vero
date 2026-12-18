@@ -49,6 +49,7 @@ class Builder:
         self,
         proposer_duty: SchemaBeaconAPI.ProposerDuty,
         signature_provider: "SignatureProvider",
+        uppercase_fork: SchemaShared.UpperCaseForkString,
     ) -> None:
         _cache_key = (int(proposer_duty.slot), proposer_duty.pubkey)
         if _cache_key in self._bid_request_auth_cache:
@@ -63,6 +64,7 @@ class Builder:
         message, signature, _ = await signature_provider.sign(
             message=SchemaRemoteSigner.BuilderRequestAuthSignableMessage(
                 builder_request_auth=SchemaRemoteSigner.VersionedBuilderRequestAuth(
+                    version=uppercase_fork,
                     data=SchemaShared.BuilderRequestAuth(
                         data=auth_data,
                         slot=proposer_duty.slot,
@@ -108,12 +110,14 @@ class MultiBuilder:
         *,
         proposer_duty: SchemaBeaconAPI.ProposerDuty,
         signature_provider: "SignatureProvider",
+        uppercase_fork: SchemaShared.UpperCaseForkString,
     ) -> None:
         await asyncio.gather(
             *(
                 b.cache_bid_request_auth_data(
                     proposer_duty=proposer_duty,
                     signature_provider=signature_provider,
+                    uppercase_fork=uppercase_fork,
                 )
                 for b in self.builders
             )

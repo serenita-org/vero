@@ -62,7 +62,9 @@ async def test_gloas_proposal_with_builders(
         slot: {duty}
     }
     await block_proposal_service.multi_builder.cache_bid_request_auth_data(
-        proposer_duty=duty, signature_provider=block_proposal_service.signature_provider
+        proposer_duty=duty,
+        signature_provider=block_proposal_service.signature_provider,
+        uppercase_fork=beacon_chain.current_fork.to_uppercase(),
     )
 
     existing_tasks = vero.task_manager._tasks.copy()
