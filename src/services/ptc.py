@@ -147,13 +147,9 @@ class PtcService(ValidatorDutyService):
         # Sign and publish as signed messages become available.
         message = SchemaRemoteSigner.PayloadAttestationSignableMessage(
             fork_info=self.beacon_chain.get_fork_info(slot=slot),
-            payload_attestation_message=msgspec.Raw(
-                msgspec.json.encode(
-                    {
-                        "version": payload_att_data.fork.value,
-                        "data": msgspec.Raw(payload_att_data.to_json()),
-                    }
-                )
+            payload_attestation_message=SchemaRemoteSigner.PayloadAttestationMessage(
+                version=payload_att_data.fork.to_uppercase(),
+                data=msgspec.Raw(payload_att_data.to_json()),
             ),
         )
         signing_coros = [

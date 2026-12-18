@@ -237,11 +237,14 @@ class BlockProposalService(ValidatorDutyService):
                 )
 
             if epoch >= self.beacon_chain.GLOAS_FORK_EPOCH:
+                uppercase_fork = SchemaShared.Fork.GLOAS.to_uppercase()
+
                 await asyncio.gather(
                     *(
                         self.multi_builder.cache_bid_request_auth_data(
                             proposer_duty=duty,
                             signature_provider=self.signature_provider,
+                            uppercase_fork=uppercase_fork,
                         )
                         for duty in duties
                     )
@@ -421,6 +424,8 @@ class BlockProposalService(ValidatorDutyService):
                 # Pre-Gloas proposal, not submitting preferences
                 continue
 
+            uppercase_fork = SchemaShared.Fork.GLOAS.to_uppercase()
+
             _fork_info = self.beacon_chain.get_fork_info(
                 slot=self.beacon_chain.SLOTS_PER_EPOCH * epoch
             )
@@ -434,6 +439,7 @@ class BlockProposalService(ValidatorDutyService):
                         duty.pubkey,
                         SchemaRemoteSigner.ProposerPreferencesSignableMessage(
                             proposer_preferences=SchemaRemoteSigner.VersionedProposerPreferences(
+                                version=uppercase_fork,
                                 data=SchemaRemoteSigner.ProposerPreferences(
                                     dependent_root=self.proposer_duties_dependent_roots[
                                         epoch
@@ -626,7 +632,7 @@ class BlockProposalService(ValidatorDutyService):
         slot: int,
         duty: SchemaBeaconAPI.ProposerDuty,
         block_header: SchemaRemoteSigner.BeaconBlockHeader,
-        block_version: str,
+        block_version: SchemaShared.Fork,
     ) -> str:
         with self.tracer.start_as_current_span(
             name=f"{self.__class__.__name__}._sign_block",
@@ -636,7 +642,7 @@ class BlockProposalService(ValidatorDutyService):
                     message=SchemaRemoteSigner.BeaconBlockV2SignableMessage(
                         fork_info=self.beacon_chain.get_fork_info(slot=slot),
                         beacon_block=SchemaRemoteSigner.BeaconBlock(
-                            version=block_version,
+                            version=block_version.to_uppercase(),
                             block_header=block_header,
                         ),
                     ),
@@ -722,9 +728,10 @@ class BlockProposalService(ValidatorDutyService):
                         fork_info=self.beacon_chain.get_fork_info(slot=slot),
                         execution_payload_envelope=(
                             SchemaRemoteSigner.VersionedExecutionPayloadEnvelope(
+                                version=execution_payload_envelope.fork.to_uppercase(),
                                 data=SchemaRemoteSigner.ExecutionPayloadEnvelope(
                                     **execution_payload_envelope.to_obj()
-                                )
+                                ),
                             )
                         ),
                     ),
@@ -854,7 +861,7 @@ class BlockProposalService(ValidatorDutyService):
                 slot=slot,
                 duty=duty,
                 block_header=block_header,
-                block_version=fork.value.upper(),
+                block_version=fork,
             )
 
             block_publication_task = asyncio.create_task(

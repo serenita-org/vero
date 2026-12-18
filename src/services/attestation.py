@@ -545,7 +545,7 @@ class AttestationService(ValidatorDutyService):
                         SchemaRemoteSigner.AggregateAndProofV2SignableMessage(
                             fork_info=_fork_info,
                             aggregate_and_proof=SchemaRemoteSigner.AggregateAndProofV2(
-                                version=self.beacon_chain.current_fork.value.upper(),
+                                version=aggregate.fork.to_uppercase(),
                                 data=msgspec.Raw(
                                     msgspec.json.encode(
                                         {

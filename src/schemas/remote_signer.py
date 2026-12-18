@@ -3,7 +3,7 @@ from typing import Any, TypeVar
 
 import msgspec
 
-from .shared import BuilderRequestAuth, Fork as ConsensusFork
+from .shared import BuilderRequestAuth, UpperCaseForkString as UpperCaseFork
 
 
 class SigningRequestType(Enum):
@@ -50,9 +50,14 @@ class AttestationSignableMessage(SignableMessageWithForkInfo, kw_only=True):
     attestation: msgspec.Raw
 
 
+class PayloadAttestationMessage(msgspec.Struct, kw_only=True):
+    version: UpperCaseFork
+    data: msgspec.Raw
+
+
 class PayloadAttestationSignableMessage(SignableMessageWithForkInfo, kw_only=True):
     type: SigningRequestType = SigningRequestType.PAYLOAD_ATTESTATION_MESSAGE
-    payload_attestation_message: msgspec.Raw
+    payload_attestation_message: PayloadAttestationMessage
 
 
 class Slot(msgspec.Struct):
@@ -65,7 +70,7 @@ class AggregationSlotSignableMessage(SignableMessageWithForkInfo, kw_only=True):
 
 
 class AggregateAndProofV2(msgspec.Struct, kw_only=True):
-    version: str
+    version: UpperCaseFork
     data: msgspec.Raw
 
 
@@ -92,7 +97,7 @@ class ProposerPreferences(msgspec.Struct):
 
 
 class VersionedProposerPreferences(msgspec.Struct, kw_only=True):
-    version: ConsensusFork = ConsensusFork.GLOAS
+    version: UpperCaseFork
     data: ProposerPreferences
 
 
@@ -102,7 +107,7 @@ class ProposerPreferencesSignableMessage(SignableMessageWithForkInfo, kw_only=Tr
 
 
 class VersionedBuilderRequestAuth(msgspec.Struct, kw_only=True):
-    version: ConsensusFork = ConsensusFork.GLOAS
+    version: UpperCaseFork
     data: BuilderRequestAuth
 
 
@@ -120,7 +125,7 @@ class BeaconBlockHeader(msgspec.Struct):
 
 
 class BeaconBlock(msgspec.Struct):
-    version: str
+    version: UpperCaseFork
     block_header: BeaconBlockHeader
 
 
@@ -138,7 +143,7 @@ class ExecutionPayloadEnvelope(msgspec.Struct):
 
 
 class VersionedExecutionPayloadEnvelope(msgspec.Struct, kw_only=True):
-    version: ConsensusFork = ConsensusFork.GLOAS
+    version: UpperCaseFork
     data: ExecutionPayloadEnvelope
 
 

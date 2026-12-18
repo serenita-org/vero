@@ -128,13 +128,15 @@ async def test_payload_available_event(
     validator = next(
         v for v in validators if v.status == ValidatorStatus.ACTIVE_ONGOING
     )
-    ptc_service.ptc_duties[slot // chain.SLOTS_PER_EPOCH].add(
-        SchemaBeaconAPI.PtcDuty(
-            pubkey=validator.pubkey,
-            validator_index=str(validator.index),
-            slot=str(slot),
-        )
-    )
+    ptc_service.ptc_duties[slot // chain.SLOTS_PER_EPOCH] = {
+        slot: {
+            SchemaBeaconAPI.PtcDuty(
+                pubkey=validator.pubkey,
+                validator_index=str(validator.index),
+                slot=str(slot),
+            )
+        }
+    }
     scheduler = Mock()
     monkeypatch.setattr(ptc_service, "scheduler", scheduler)
     await ptc_service.on_new_slot(slot, is_new_epoch=False)
