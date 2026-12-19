@@ -2,6 +2,7 @@ import asyncio
 import os
 import random
 import re
+from collections import defaultdict
 from collections.abc import Mapping
 from typing import Any
 
@@ -70,6 +71,26 @@ def return_self_built_payload(request: pytest.FixtureRequest) -> bool:
 
 
 @pytest.fixture
+def sync_duties_response(
+    validators: list[ValidatorIndexPubkey],
+) -> dict[int, SchemaBeaconAPI.GetSyncDutiesResponse]:
+    def default_response() -> SchemaBeaconAPI.GetSyncDutiesResponse:
+        return SchemaBeaconAPI.GetSyncDutiesResponse(
+            execution_optimistic=False,
+            data=[
+                SchemaBeaconAPI.SyncDuty(
+                    pubkey=v.pubkey,
+                    validator_index=str(v.index),
+                    validator_sync_committee_indices=["0"],
+                )
+                for v in validators
+            ],
+        )
+
+    return defaultdict(default_response)
+
+
+@pytest.fixture
 def _mocked_beacon_node_endpoints(
     validators: list[ValidatorIndexPubkey],
     spec: SpecGloas,
@@ -78,6 +99,7 @@ def _mocked_beacon_node_endpoints(
     proposal_beacon_node_mocks: list[aiointercept],
     execution_payload_blinded: bool,
     return_self_built_payload: bool,
+    sync_duties_response: dict[int, SchemaBeaconAPI.GetSyncDutiesResponse],
     beacon_api_spec: BeaconAPISpec | None,
 ) -> None:
     def _validate_response(
@@ -569,25 +591,8 @@ def _mocked_beacon_node_endpoints(
             return _json_response()
 
         if re.match(r"/eth/v1/validator/duties/sync/\d+", url.raw_path):
-            # This endpoint returns only duties for the validators
-            # specified in the response
-            sync_duties = [
-                SchemaBeaconAPI.SyncDuty(
-                    pubkey=v.pubkey,
-                    validator_index=str(v.index),
-                    validator_sync_committee_indices=["0"],
-                )
-                for v in validators
-            ]
-
-            return _json_response(
-                msgspec.json.encode(
-                    SchemaBeaconAPI.GetSyncDutiesResponse(
-                        execution_optimistic=False,
-                        data=sync_duties,
-                    )
-                )
-            )
+            epoch = int(url.name)
+            return _json_response(msgspec.json.encode(sync_duties_response[epoch]))
 
         if re.match(r"/eth/v1/validator/duties/ptc/\d+", url.raw_path):
             current_slot = beacon_chain.current_slot

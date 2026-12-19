@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from duty_types import SyncDuties
 
 
+SUBSCRIPTIONS_LOOKAHEAD_EPOCHS = 2
 _PRODUCE_JOB_ID = "SyncCommitteeService.produce_sync_message-slot-{duty_slot}"
 
 
@@ -77,6 +78,9 @@ class SyncCommitteeService(ValidatorDutyService):
         )
 
         self.sync_duties: SyncDuties = {}
+        # Include validators with no assigned duties. Leave this empty on startup
+        # so we recheck assignments even when we loaded duties from disk.
+        self._checked_indices_by_period: dict[int, frozenset[int]] = {}
 
         # We can publish an initial batch of signed sync messages
         # quickly even if we are still waiting for others to be
@@ -109,17 +113,20 @@ class SyncCommitteeService(ValidatorDutyService):
     def compute_sync_period_for_epoch(self, epoch: int) -> int:
         return epoch // self._epochs_per_sync_committee_period
 
-    def compute_sync_period_for_slot(self, slot: int) -> int:
+    def sync_period_for_duty(self, slot: int) -> int:
+        # The next block includes this message, so the final slot of a period
+        # already belongs to the next committee.
         return self.compute_sync_period_for_epoch(
-            epoch=slot // self.beacon_chain.SLOTS_PER_EPOCH,
+            (slot + 1) // self.beacon_chain.SLOTS_PER_EPOCH
         )
 
     def has_duty_for_slot(self, slot: int) -> bool:
-        epoch = slot // self.beacon_chain.SLOTS_PER_EPOCH
+        return bool(self.sync_duties.get(self.sync_period_for_duty(slot)))
 
-        sync_period = self.compute_sync_period_for_epoch(epoch)
-
-        return len(self.sync_duties.get(sync_period, [])) > 0
+    async def handle_reorg_event(self, event: SchemaBeaconAPI.ChainReorgEvent) -> None:
+        # Replace the mapping so in-flight requests can detect the reorg.
+        self._checked_indices_by_period = {}
+        await super().handle_reorg_event(event)
 
     async def on_new_slot(self, slot: int, is_new_epoch: bool) -> None:
         # Schedule sync message job at the deadline in case
@@ -145,7 +152,7 @@ class SyncCommitteeService(ValidatorDutyService):
             replace_existing=True,
         )
 
-        # At the start of an epoch, update duties
+        # Check for validator changes and renew subnet subscriptions each epoch.
         if is_new_epoch:
             self.task_manager.create_task(super().update_duties())
 
@@ -337,8 +344,7 @@ class SyncCommitteeService(ValidatorDutyService):
                 f"Invalid duty_slot for sync committee message: {duty_slot}. Current slot: {self.beacon_chain.current_slot}"
             )
 
-        # See https://github.com/ethereum/consensus-specs/blob/dev/specs/altair/validator.md#sync-committee
-        sync_period = self.compute_sync_period_for_slot(duty_slot + 1)
+        sync_period = self.sync_period_for_duty(duty_slot)
 
         sync_committee_members = {
             SchemaValidator.ValidatorIndexPubkey(
@@ -610,82 +616,73 @@ class SyncCommitteeService(ValidatorDutyService):
         )
         return bytes_to_uint64(hash_function(selection_proof)[0:8]) % modulo == 0
 
-    def _prune_duties(self) -> None:
-        current_epoch = self.beacon_chain.current_epoch
-        current_sync_period = self.compute_sync_period_for_epoch(
-            current_epoch,
-        )
-        for sync_period in list(self.sync_duties.keys()):
-            if sync_period < current_sync_period:
-                del self.sync_duties[sync_period]
-
     async def _update_duties(self) -> None:
-        # We check for duties for exited validators here too since
-        # it is possible for an exited validator to be scheduled for
-        # sync committee duties (when scheduled shortly before the
-        # validator exits).
-        # Even a validator in `withdrawal_done` status
-        # can still be scheduled for sync committee duties!
+        # Validators selected before exiting can still have duties after withdrawal.
         # See https://ethresear.ch/t/sync-committees-exited-validators-participating-in-sync-committee/15634
-        _validator_indices = (
-            self.validator_status_tracker_service.active_or_pending_indices
-            + self.validator_status_tracker_service.exited_or_withdrawal_indices
+        tracker = self.validator_status_tracker_service
+        validator_indices = (
+            tracker.active_or_pending_indices + tracker.exited_or_withdrawal_indices
         )
 
-        if len(_validator_indices) == 0:
+        if not validator_indices:
+            self.sync_duties.clear()
+            self._checked_indices_by_period.clear()
             self.logger.warning(
                 "Not updating sync committee duties - no active, pending, or exited validators",
             )
             return
         self.logger.debug(
-            f"Updating sync committee duties for {len(_validator_indices)} validators"
+            f"Updating sync committee duties for {len(validator_indices)} validators"
         )
 
-        current_epoch = self.beacon_chain.current_epoch
-        # TODO we current update sync duties way too often.
-        #  We only need to update them once in a while
-        #  (SUBSCRIPTIONS_LOOKAHEAD_EPOCHS)
-        #  (sync duties are known far in advance and we really don't need to query
-        #  them every epoch)
-        #  When fixing this, be careful with the one-off bug, probably
-        #  deserves a test or two to make sure we're handling it right!
-        #  ( https://github.com/ethereum/consensus-specs/blob/dev/specs/altair/validator.md#sync-committee )
+        epoch = self.beacon_chain.current_epoch
+        current_period = self.compute_sync_period_for_epoch(epoch)
+        next_period = current_period + 1
+        next_period_start_epoch = next_period * self._epochs_per_sync_committee_period
 
-        for epoch in (current_epoch,):
-            sync_period = self.compute_sync_period_for_epoch(epoch)
-            self.logger.debug(
-                f"Updating sync duties for epoch {epoch} -> sync period {sync_period}",
-            )
+        request_epoch_by_period = {current_period: epoch}
+        if epoch >= next_period_start_epoch - SUBSCRIPTIONS_LOOKAHEAD_EPOCHS:
+            request_epoch_by_period[next_period] = next_period_start_epoch
 
-            response = await self.multi_beacon_node.get_sync_duties(
-                epoch=epoch,
-                indices=_validator_indices,
-            )
-            fetched_duties = response.data
+        checked_indices = self._checked_indices_by_period
+        for expired_period in self.sync_duties.keys() - request_epoch_by_period.keys():
+            del self.sync_duties[expired_period]
+            checked_indices.pop(expired_period, None)
 
-            if len(fetched_duties) == 0:
-                continue
+        managed_indices = frozenset(validator_indices)
+        try:
+            for period, request_epoch in request_epoch_by_period.items():
+                # Duties fetched during lookahead remain valid after rollover.
+                if checked_indices.get(period) == managed_indices:
+                    continue
 
-            self.sync_duties[sync_period] = fetched_duties
-
-            # Prepare sync committee subnet subscriptions for aggregation duties
-            until_epoch = (sync_period + 1) * self._epochs_per_sync_committee_period
-            sync_committee_subscriptions_data = [
-                SchemaBeaconAPI.SubscribeToSyncCommitteeSubnetRequestBody(
-                    validator_index=duty.validator_index,
-                    sync_committee_indices=duty.validator_sync_committee_indices,
-                    until_epoch=str(until_epoch),
+                response = await self.multi_beacon_node.get_sync_duties(
+                    epoch=request_epoch,
+                    indices=validator_indices,
                 )
-                for duty in self.sync_duties[sync_period]
-            ]
-            self.task_manager.create_task(
-                self.multi_beacon_node.prepare_sync_committee_subscriptions(
-                    data=sync_committee_subscriptions_data,
-                )
-            )
+                if checked_indices is not self._checked_indices_by_period:
+                    raise RuntimeError("Chain reorganized while fetching sync duties")
+                self.sync_duties[period] = response.data
+                checked_indices[period] = managed_indices
+        finally:
+            # Keep known subscriptions alive even if either duty request fails.
+            for period in request_epoch_by_period:
+                if self.sync_duties.get(period):
+                    self._subscribe_to_subnets(period)
 
-            self.logger.debug(
-                f"Updated duties for epoch {epoch} -> sync period {sync_period} -> {len(self.sync_duties[sync_period])}",
+    def _subscribe_to_subnets(self, period: int) -> None:
+        # Renew even on cache hits so restarted beacon nodes recover subscriptions.
+        until_epoch = (period + 1) * self._epochs_per_sync_committee_period
+        subscriptions = [
+            SchemaBeaconAPI.SubscribeToSyncCommitteeSubnetRequestBody(
+                validator_index=duty.validator_index,
+                sync_committee_indices=duty.validator_sync_committee_indices,
+                until_epoch=str(until_epoch),
             )
-
-        self._prune_duties()
+            for duty in self.sync_duties[period]
+        ]
+        self.task_manager.create_task(
+            self.multi_beacon_node.prepare_sync_committee_subscriptions(
+                data=subscriptions,
+            )
+        )
