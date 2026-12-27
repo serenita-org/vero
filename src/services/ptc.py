@@ -169,6 +169,9 @@ class PtcService(ValidatorDutyService):
 
         signed_messages = []
         pubkey_to_duty = {d.pubkey: d for d in duties}
+        payload_attestation_message_type = preset_types(
+            self.beacon_chain.current_fork
+        ).payload_attestation_message
         for result in await asyncio.gather(*signing_coros, return_exceptions=True):
             if isinstance(result, BaseException):
                 self.metrics.errors_c.labels(error_type=ErrorType.SIGNATURE.value).inc()
@@ -181,9 +184,7 @@ class PtcService(ValidatorDutyService):
             _msg, sig, pubkey = result
             duty = pubkey_to_duty[pubkey]
             signed_messages.append(
-                preset_types(
-                    self.beacon_chain.current_fork
-                ).payload_attestation_message.from_json(
+                payload_attestation_message_type.from_json(
                     msgspec.json.encode(
                         {
                             "validator_index": duty.validator_index,
