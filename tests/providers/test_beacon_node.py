@@ -14,6 +14,7 @@ from providers._headers import (
     ETH_EXECUTION_PAYLOAD_VALUE,
     ContentType,
 )
+from providers.beacon_node import BadRequest
 from schemas import SchemaShared
 from spec.base import Version
 from spec.common import Uint64
@@ -160,3 +161,22 @@ async def test_initialize_spec_mismatch(
             await bn._initialize_full()
 
     await bn.client_session.close()
+
+
+async def test_subscribe_to_events_bad_request(
+    vero: Vero,
+    beacon_node_mocks: list[aiointercept],
+) -> None:
+    server = beacon_node_mocks[0]
+    server.get(
+        re.compile(rf"{re.escape(server.server_url)}/eth/v1/events\?"),
+        status=400,
+        body=b'{"code":400,"message":"unable to parse query"}',
+    )
+    beacon_node = BeaconNode(base_url=server.server_url, vero=vero)
+    try:
+        with pytest.raises(BadRequest, match="unable to parse query"):  # noqa: PT012
+            async for _ in beacon_node.subscribe_to_events(topics=["head_v2"]):
+                pytest.fail("Unexpected event from a failed subscription")
+    finally:
+        await beacon_node.client_session.close()
