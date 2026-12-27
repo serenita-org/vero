@@ -54,16 +54,8 @@ class BeaconChain:
             epoch=str(self.GLOAS_FORK_EPOCH),
         )
 
-        current_epoch = self.current_slot // self.SLOTS_PER_EPOCH
-        if current_epoch >= self.GLOAS_FORK_EPOCH:
-            self.current_fork = SchemaShared.Fork.GLOAS
-        elif current_epoch >= self.FULU_FORK_EPOCH:
+        if self.current_fork == SchemaShared.Fork.FULU:
             self._log_fork_readiness()
-            self.current_fork = SchemaShared.Fork.FULU
-        elif current_epoch >= self.ELECTRA_FORK_EPOCH:
-            self.current_fork = SchemaShared.Fork.ELECTRA
-        else:
-            raise NotImplementedError(f"Unsupported fork for epoch {current_epoch}")
 
         self.new_slot_handlers: list[
             Callable[[int, bool], Coroutine[Any, Any, None]]
@@ -102,6 +94,18 @@ class BeaconChain:
         ms_elapsed = max(0, ms_elapsed)
         return ms_elapsed // self.SLOT_DURATION_MS
 
+    @property
+    def current_fork(self) -> SchemaShared.Fork:
+        current_epoch = self.current_slot // self.SLOTS_PER_EPOCH
+
+        if current_epoch >= self.GLOAS_FORK_EPOCH:
+            return SchemaShared.Fork.GLOAS
+        if current_epoch >= self.FULU_FORK_EPOCH:
+            return SchemaShared.Fork.FULU
+        if current_epoch >= self.ELECTRA_FORK_EPOCH:
+            return SchemaShared.Fork.ELECTRA
+        raise NotImplementedError(f"Unsupported fork for {current_epoch=}")
+
     async def _precise_wait_for_timestamp(self, timestamp: float) -> None:
         # A slightly more accurate version of asyncio.sleep()
         delay = timestamp - time.time()
@@ -136,7 +140,6 @@ class BeaconChain:
             if _current_epoch < self.GLOAS_FORK_EPOCH:
                 self._log_fork_readiness()
             elif _current_epoch == self.GLOAS_FORK_EPOCH:
-                self.current_fork = SchemaShared.Fork.GLOAS
                 self.logger.info(f"Gloas fork epoch reached! {GLOAS_ASCII_ART}")
 
         for handler in self.new_slot_handlers:

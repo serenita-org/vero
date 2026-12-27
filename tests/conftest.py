@@ -133,13 +133,11 @@ def _init_observability() -> None:
 
 
 @pytest.fixture
-def fork(
-    request: pytest.FixtureRequest, beacon_chain: BeaconChain
-) -> Generator[Fork, None, None]:
+def fork(request: pytest.FixtureRequest) -> Generator[Fork, None, None]:
     requested_fork = getattr(request, "param", Fork.GLOAS)
 
     with (
-        mock.patch.object(beacon_chain, "current_fork", requested_fork),
+        mock.patch.object(BeaconChain, "current_fork", requested_fork),
         mock.patch.object(
             BeaconNode,
             "_fork_for_slot",
