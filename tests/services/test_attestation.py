@@ -173,7 +173,8 @@ async def test_attest_if_not_yet_attested(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # Populate the service with an attester duty
-    duty_slot = beacon_chain.current_slot + 1
+    await beacon_chain.wait_for_next_slot()
+    duty_slot = beacon_chain.current_slot
     duty_epoch = duty_slot // beacon_chain.SLOTS_PER_EPOCH
 
     first_active_validator = next(
@@ -188,8 +189,6 @@ async def test_attest_if_not_yet_attested(
 
     atts_published_before = vero.metrics.vc_published_attestations_c._value.get()
 
-    # Wait for slot to start
-    await asyncio.sleep(max(0.0, -beacon_chain.time_since_slot_start(duty_slot)))
     await attestation_service.attest_if_not_yet_attested(slot=duty_slot)
 
     assert any("Published attestations" in m for m in caplog.messages)

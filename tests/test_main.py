@@ -22,10 +22,11 @@ def _profile_program_run() -> Generator[None, None, None]:
 
     # The mock HTTP server runs in another thread. Measure this thread's CPU
     # time so socket waits and the mock server's work do not count as Vero CPU.
-    start_wall_time = time.perf_counter()
+    # Include skipped idle time so CPU usage is measured per simulated second.
+    start_wall_time = time.monotonic()
     start_cpu_time = time.thread_time()
     yield
-    wall_time = time.perf_counter() - start_wall_time
+    wall_time = time.monotonic() - start_wall_time
     cpu_time = time.thread_time() - start_cpu_time
     cpu_utilization = cpu_time / wall_time
 

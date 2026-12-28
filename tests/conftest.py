@@ -1,8 +1,12 @@
+import asyncio
+import datetime as dt
 import logging
 import random
+import time
 from collections.abc import AsyncGenerator, Generator
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from selectors import BaseSelector, SelectorKey
 from unittest import mock
 
 import prometheus_client
@@ -296,6 +300,46 @@ async def multi_beacon_node_with_mocked_endpoints(
 def beacon_chain(vero: Vero) -> BeaconChain:
     # Just a convenience fixture
     return vero.beacon_chain
+
+
+@pytest.fixture(autouse=True)
+async def _virtual_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Advance virtual time to the next scheduled timer when the event loop is idle."""
+    loop = asyncio.get_running_loop()
+    selector = getattr(loop, "_selector", None)
+    if not isinstance(selector, BaseSelector):
+        pytest.fail(
+            f"Virtual clock requires a BaseSelector on {type(loop).__name__}._selector"
+        )
+
+    # Allow real I/O (e.g. mock HTTP responses) to complete before advancing time.
+    io_grace_period = 0.005
+    select = selector.select
+    wall_time = time.time
+    monotonic = time.monotonic
+    offset = 0.0
+
+    def select_with_skip(timeout: float | None = None) -> list[tuple[SelectorKey, int]]:
+        nonlocal offset
+        if timeout is None or timeout <= io_grace_period:
+            return select(timeout)
+        start = monotonic()
+        events = select(io_grace_period)
+        if not events:
+            offset += max(0.0, timeout - (monotonic() - start))
+        return events
+
+    class VirtualDateTime(dt.datetime):
+        @classmethod
+        def now(cls, tz: dt.tzinfo | None = None) -> "VirtualDateTime":
+            return cls.fromtimestamp(time.time(), tz)
+
+    monkeypatch.setattr(selector, "select", select_with_skip)
+    monkeypatch.setattr(time, "monotonic", lambda: monotonic() + offset)
+    monkeypatch.setattr(time, "time", lambda: wall_time() + offset)
+    # APScheduler checks both job deadlines and missed runs against datetime.now().
+    monkeypatch.setattr("apscheduler.schedulers.base.datetime", VirtualDateTime)
+    monkeypatch.setattr("apscheduler.executors.base.datetime", VirtualDateTime)
 
 
 @pytest.fixture
