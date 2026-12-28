@@ -283,15 +283,15 @@ deadline up to the next whole second. This can add up to one second to the wait.
 
 **`--timeout-beacon-node-connect-ms`** (default **1000 ms**)
 
-Limits the time to establish a new connection, including when fetching genesis
-data on a custom network. Connection time counts toward the total request
-timeout. Raising this limit alone cannot extend the total timeout.
+Limits the time to establish a new connection. Connection time counts toward
+the total request timeout. Raising this limit alone cannot extend the total
+timeout.
 
 **`--timeout-beacon-node-request-ms`** (default **10000 ms**)
 
 Sets the default total time for a request, including reading the response.
-This covers duty and validator lookups, block publication and genesis data on
-custom networks. Requests with their own timeouts override this default.
+This covers duty and validator lookups and block publication.
+Requests with their own timeouts override this default.
 Block production and liveness checks only have a connection timeout.
 
 **`--timeout-beacon-node-init-ms`** (default **300000 ms**, or 5 minutes)
