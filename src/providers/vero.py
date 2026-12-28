@@ -75,6 +75,7 @@ class Vero:
         # on-demand from the first configured beacon node
         logger = logging.getLogger("vero-init")
         bn_url = self.cli_args.beacon_node_urls[0]
+        timeouts = self.cli_args.timeouts
         logger.debug(f"Getting genesis for custom network from {bn_url}")
         try:
             async with (
@@ -83,7 +84,10 @@ class Vero:
                 ) as session,
                 session.get(
                     "/eth/v1/beacon/genesis",
-                    timeout=ClientTimeout(total=10.0),
+                    timeout=ClientTimeout(
+                        sock_connect=timeouts.beacon_node_connect_ms / 1_000,
+                        total=timeouts.beacon_node_request_ms / 1_000,
+                    ),
                     raise_for_status=True,
                 ) as resp,
             ):

@@ -259,6 +259,104 @@ JSON is less performant but can make debugging issues easier.
 
 ___
 
+### Advanced timeouts
+
+Specify each timeout as a positive integer in milliseconds. Each setting applies
+to all configured nodes or signers of that type. Longer waits during a duty
+leave less time for fallback within the same slot.
+
+#### Beacon node connections and startup
+
+**`--timeout-beacon-node-connect-ms`** (default **1000 ms**)
+
+Limits the time to establish a new connection, including when fetching genesis
+data on a custom network. Connection time counts toward the total request
+timeout. Raising this limit alone cannot extend the total timeout.
+
+**`--timeout-beacon-node-request-ms`** (default **10000 ms**)
+
+Sets the default total time for a request, including reading the response.
+This covers duty and validator lookups, block publication and genesis data on
+custom networks. Requests with their own timeouts override this default.
+Block production and liveness checks only have a connection timeout.
+
+**`--timeout-beacon-node-init-ms`** (default **300000 ms**, or 5 minutes)
+
+Vero starts the timer before initializing beacon nodes. It waits for the first
+attempt on every regular node, then every proposal-only node, before checking
+the deadline. If enough regular nodes have initialized by then, startup
+continues even if the deadline has passed. Otherwise, Vero waits for retries
+until the deadline and aborts startup if too few nodes are ready.
+
+**`--timeout-beacon-node-event-stream-ms`** (default **60000 ms**)
+
+Limits the time between reads from the event stream. Keepalives reset the
+timer. After a timeout, Vero waits 10 seconds before reconnecting.
+
+**`--timeout-beacon-node-block-root-ms`** (default **1000 ms**)
+
+Limits the head block root lookup when a sync committee duty runs without a
+head event.
+
+#### Attestation data and checkpoint confirmation
+
+After a head event, Vero first looks for matching attestation data. The
+checkpoint confirmation timer starts only after Vero finds a match.
+If either step times out, Vero falls back to requiring
+`--attestation-consensus-threshold` nodes to agree on the full attestation data,
+even if the block root differs from the head event. Both steps and the fallback
+share a deadline at the start of the next slot.
+
+**`--timeout-beacon-node-attestation-data-ms`** (default **500 ms**)
+
+Applies to each individual request for attestation data. A single request can
+time out and trigger a warning even if checkpoint confirmation succeeds.
+
+**`--timeout-beacon-node-head-match-ms`** (default **500 ms**)
+
+Limits the total time, including retries, for any node to return attestation
+data whose block root matches the head event. Increasing the per-request
+timeout alone leaves this limit unchanged.
+
+**`--timeout-beacon-node-checkpoint-ms`** (default **1000 ms**)
+
+Limits the total time for enough nodes to confirm both the source and target
+checkpoints. Increase it to allow more retries, or increase
+`--timeout-beacon-node-attestation-data-ms` to give each attempt more time.
+
+#### Block proposal
+
+**`--timeout-beacon-node-block-production-soft-ms`** (defaults to **half the pre-Gloas attestation deadline**)
+
+Sets the deadline for comparing block values, measured from slot start.
+If all nodes respond sooner, Vero selects the best usable block immediately.
+If none is usable by the deadline, Vero takes the first usable block that
+arrives afterward.
+
+**`--timeout-beacon-node-block-publication-ms`** (default **1000 ms**)
+
+Limits how long Vero waits for a self-built Gloas block to be published before
+fetching its payload envelope. If the wait expires, publication continues in
+the background.
+
+#### Remote signer
+
+**`--timeout-remote-signer-low-priority-ms`** (default **10000 ms**)
+
+Applies to public key retrieval and low-priority signing requests. These
+include selection proofs, aggregates, sync contributions, validator
+registrations, payload attestations and execution payload envelopes.
+
+**`--timeout-remote-signer-high-priority-ms`** (default **5000 ms**)
+
+Applies to signing blocks, RANDAO reveals, attestations and sync committee
+messages.
+
+**`--timeout-remote-signer-healthcheck-ms`** (default **1000 ms**)
+
+Limits each remote signer health check. A timeout lowers the signer’s health
+score.
+
 ### Dangerous Flags
 
 ??? danger "Expand"

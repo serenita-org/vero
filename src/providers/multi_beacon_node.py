@@ -97,10 +97,8 @@ class MultiBeaconNode:
         self._attestation_consensus_threshold = (
             vero.cli_args.attestation_consensus_threshold
         )
-        # On startup, wait for beacon nodes to initialize for 5 minutes
-        # before raising an Exception.
         self._skip_init = skip_init
-        self._init_timeout = 300
+        self._init_timeout = vero.cli_args.timeouts.beacon_node_init_ms / 1_000
         self._shutdown_event = vero.shutdown_event
         self._request_cleanups: set[asyncio.Future[list[Any]]] = set()
 

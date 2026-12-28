@@ -431,6 +431,28 @@ def test_invalid_builder_auth_data(
     assert "Builder URL auth_data must be 0x-prefixed hex" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "nan"])
+def test_invalid_timeout(value: str) -> None:
+    with pytest.raises(SystemExit) as exc:
+        parse_cli_args([*MINIMUM_ARG_LIST, f"--timeout-beacon-node-connect-ms={value}"])
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("flag", "request_ms", "head_match_ms"),
+    [
+        ("--timeout-beacon-node-attestation-data-ms=800", 800, 500),
+        ("--timeout-beacon-node-head-match-ms=900", 500, 900),
+    ],
+)
+def test_independent_attestation_timeouts(
+    flag: str, request_ms: int, head_match_ms: int
+) -> None:
+    timeouts = parse_cli_args([*MINIMUM_ARG_LIST, flag]).timeouts
+    assert timeouts.beacon_node_attestation_data_ms == request_ms
+    assert timeouts.beacon_node_head_match_ms == head_match_ms
+
+
 def test_parse_cli_args_full_set() -> None:
     list_of_args = [
         "--network=custom",
@@ -438,6 +460,19 @@ def test_parse_cli_args_full_set() -> None:
         "--remote-signer-url=http://signer:9000",
         "--beacon-node-urls=http://beacon-node:5052",
         "--beacon-node-urls-proposal=http://beacon-node-prop:5052",
+        "--timeout-beacon-node-connect-ms=1201",
+        "--timeout-beacon-node-request-ms=1202",
+        "--timeout-beacon-node-init-ms=1203",
+        "--timeout-beacon-node-event-stream-ms=1204",
+        "--timeout-beacon-node-block-root-ms=1205",
+        "--timeout-beacon-node-attestation-data-ms=1206",
+        "--timeout-beacon-node-head-match-ms=1207",
+        "--timeout-beacon-node-checkpoint-ms=1208",
+        "--timeout-beacon-node-block-production-soft-ms=1213",
+        "--timeout-beacon-node-block-publication-ms=1214",
+        "--timeout-remote-signer-low-priority-ms=1215",
+        "--timeout-remote-signer-high-priority-ms=1216",
+        "--timeout-remote-signer-healthcheck-ms=1217",
         "--attestation-consensus-threshold=1",
         "--fee-recipient=0x1c6c96549debfc6aaec7631051b84ce9a6e11ad2",
         "--data-dir=/tmp/vero",
@@ -465,6 +500,19 @@ def test_parse_cli_args_full_set() -> None:
         "remote_signer_url": "http://signer:9000",
         "beacon_node_urls": ["http://beacon-node:5052"],
         "beacon_node_urls_proposal": ["http://beacon-node-prop:5052"],
+        "timeout_beacon_node_connect_ms": 1201,
+        "timeout_beacon_node_request_ms": 1202,
+        "timeout_beacon_node_init_ms": 1203,
+        "timeout_beacon_node_event_stream_ms": 1204,
+        "timeout_beacon_node_block_root_ms": 1205,
+        "timeout_beacon_node_attestation_data_ms": 1206,
+        "timeout_beacon_node_head_match_ms": 1207,
+        "timeout_beacon_node_checkpoint_ms": 1208,
+        "timeout_beacon_node_block_production_soft_ms": 1213,
+        "timeout_beacon_node_block_publication_ms": 1214,
+        "timeout_remote_signer_low_priority_ms": 1215,
+        "timeout_remote_signer_high_priority_ms": 1216,
+        "timeout_remote_signer_healthcheck_ms": 1217,
         "attestation_consensus_threshold": 1,
         "fee_recipient": "0x1c6c96549debfc6aaec7631051b84ce9a6e11ad2",
         "data_dir": "/tmp/vero",
@@ -509,6 +557,12 @@ def test_parse_cli_args_full_set() -> None:
             f"Missing flag: {action.option_strings}"
         )
 
+        if action.dest.startswith("timeout_"):
+            assert (
+                getattr(parsed_args.timeouts, action.dest.removeprefix("timeout_"))
+                == expected_attr_values[action.dest]
+            )
+            continue
         dest_attribute = action.dest.removeprefix("DANGER____")
         assert (
             getattr(parsed_args, dest_attribute) == expected_attr_values[dest_attribute]

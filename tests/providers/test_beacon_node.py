@@ -6,6 +6,7 @@ import pytest
 from aiohttp.hdrs import CONTENT_TYPE
 from aiointercept import CallbackResult, aiointercept
 
+from args import Timeouts
 from providers import BeaconNode, Vero
 from providers._headers import (
     ETH_CONSENSUS_BLOCK_VALUE,
@@ -180,3 +181,22 @@ async def test_subscribe_to_events_bad_request(
                 pytest.fail("Unexpected event from a failed subscription")
     finally:
         await beacon_node.client_session.close()
+
+
+async def test_beacon_node_timeouts(vero: Vero) -> None:
+    vero.cli_args.timeouts = Timeouts(
+        beacon_node_connect_ms=750,
+        beacon_node_request_ms=12500,
+        beacon_node_event_stream_ms=45000,
+        beacon_node_attestation_data_ms=800,
+        beacon_node_block_root_ms=1500,
+    )
+    node = BeaconNode(base_url="http://localhost:5052", vero=vero)
+    try:
+        assert node.client_session.timeout.sock_connect == 0.75
+        assert node.client_session.timeout.total == 12.5
+        assert node._timeout_event_stream == 45
+        assert node._timeout_attestation_data == 0.8
+        assert node._timeout_block_root == 1.5
+    finally:
+        await node.client_session.close()

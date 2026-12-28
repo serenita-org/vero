@@ -11,6 +11,7 @@ from spec import AttestationData, Checkpoint
 from .multi_beacon_node import MultiBeaconNode
 
 if TYPE_CHECKING:
+    from args import Timeouts
     from spec.base import SpecGloas
 
 
@@ -19,6 +20,7 @@ class AttestationDataProvider:
         self,
         multi_beacon_node: MultiBeaconNode,
         scheduler: AsyncIOScheduler,
+        timeouts: "Timeouts",
         spec: "SpecGloas",
     ):
         self.logger = logging.getLogger("AttestationData")
@@ -26,8 +28,10 @@ class AttestationDataProvider:
         self.multi_beacon_node = multi_beacon_node
         self.spec = spec
 
-        self._timeout_head_event_att_data = 0.5
-        self._timeout_head_event_checkpoint_confirmation = 1.0
+        self._timeout_head_event_att_data = timeouts.beacon_node_head_match_ms / 1_000
+        self._timeout_head_event_checkpoint_confirmation = (
+            timeouts.beacon_node_checkpoint_ms / 1_000
+        )
 
         scheduler.add_job(
             self.prune,

@@ -6,8 +6,22 @@ import pytest
 from aiointercept import CallbackResult, aiointercept
 from yarl import URL
 
+from args import Timeouts
 from providers import RemoteSigner, Vero
 from schemas import SchemaRemoteSigner
+
+
+async def test_remote_signer_timeouts(vero: Vero) -> None:
+    vero.cli_args.timeouts = Timeouts(
+        remote_signer_low_priority_ms=7500, remote_signer_high_priority_ms=2400
+    )
+    async with RemoteSigner(
+        url="http://localhost:9000", vero=vero, process_pool_executor=None
+    ) as signer:
+        assert signer.low_priority_client_session is not None
+        assert signer.high_priority_client_session is not None
+        assert signer.low_priority_client_session.timeout.total == 7.5
+        assert signer.high_priority_client_session.timeout.total == 2.4
 
 
 async def test_remote_signer_healthcheck_not_supported(
