@@ -294,8 +294,6 @@ async def test_produce_attestation_data_without_head_event(
     beacon_nodes_by_name: dict[str, aiointercept],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    await beacon_chain.wait_for_next_slot()
-
     for name, callbacks in att_data_callbacks_by_node.items():
         server_mock = beacon_nodes_by_name[name]
         url = re.compile(
@@ -307,6 +305,7 @@ async def test_produce_attestation_data_without_head_event(
             else:
                 server_mock.get(url, callback=callback)
 
+    await beacon_chain.wait_for_next_slot()
     slot = beacon_chain.current_slot
     next_slot_start_ts = beacon_chain.get_timestamp_for_slot(slot + 1)
 
@@ -590,8 +589,6 @@ async def test_produce_attestation_data_with_head_event(
     beacon_nodes_by_name: dict[str, aiointercept],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    await beacon_chain.wait_for_next_slot()
-
     for name, callbacks in att_data_callbacks_by_node.items():
         server_mock = beacon_nodes_by_name[name]
         url = re.compile(
@@ -600,6 +597,7 @@ async def test_produce_attestation_data_with_head_event(
         for callback in callbacks:
             server_mock.get(url, callback=callback)
 
+    await beacon_chain.wait_for_next_slot()
     slot = beacon_chain.current_slot
     next_slot_start_ts = beacon_chain.get_timestamp_for_slot(slot + 1)
 

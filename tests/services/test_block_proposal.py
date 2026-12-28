@@ -277,7 +277,8 @@ async def test_publish_block(
         keymanager.set_graffiti(random_active_validator.pubkey, "overridden")
 
     # Populate the service with a proposal duty
-    duty_slot = beacon_chain.current_slot + 1
+    await beacon_chain.wait_for_next_slot()
+    duty_slot = beacon_chain.current_slot
 
     block_proposal_service.proposer_duties[
         duty_slot // beacon_chain.SLOTS_PER_EPOCH
@@ -294,9 +295,6 @@ async def test_publish_block(
     block_proposal_service._last_slot_duty_completed_for = 0
 
     blocks_published_before = vero.metrics.vc_published_blocks_c._value.get()
-
-    # Wait for duty slot
-    await asyncio.sleep(max(0.0, -beacon_chain.time_since_slot_start(duty_slot)))
 
     await block_proposal_service.propose_block(slot=duty_slot)
 
@@ -408,7 +406,8 @@ async def test_block_proposal_beacon_node_urls_proposal(
     if specified.
     """
     # Populate the service with a proposal duty
-    duty_slot = beacon_chain.current_slot + 1
+    await beacon_chain.wait_for_next_slot()
+    duty_slot = beacon_chain.current_slot
 
     block_proposal_service.proposer_duties[
         duty_slot // beacon_chain.SLOTS_PER_EPOCH
@@ -422,8 +421,6 @@ async def test_block_proposal_beacon_node_urls_proposal(
         }
     }
 
-    # Wait for duty slot
-    await asyncio.sleep(max(0.0, -beacon_chain.time_since_slot_start(duty_slot)))
     await block_proposal_service.propose_block(slot=duty_slot)
 
     _override_log_string = "Overriding beacon nodes for block proposal"
