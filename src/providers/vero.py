@@ -1,11 +1,9 @@
 import asyncio
-import datetime as dt
 import logging
 from typing import TYPE_CHECKING
 
 import aiohttp
 from aiohttp import ClientTimeout
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from args import CLIArgs
 from observability import Metrics, get_service_commit, get_service_version
@@ -36,14 +34,6 @@ class Vero:
             f"Starting vero {get_service_version()} (commit {get_service_commit()})",
         )
         self.shutdown_event = asyncio.Event()
-        self.scheduler = AsyncIOScheduler(
-            timezone=dt.UTC,
-            job_defaults=dict(
-                coalesce=True,  # default value
-                max_instances=1,  # default value
-                misfire_grace_time=None,  # default is 1 second
-            ),
-        )
 
         self.cli_args = cli_args
         self.spec = load_spec(cli_args=cli_args)

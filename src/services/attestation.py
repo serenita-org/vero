@@ -1,6 +1,4 @@
 import asyncio
-import contextlib
-import datetime as dt
 import time
 from collections.abc import AsyncIterator
 from types import TracebackType
@@ -8,7 +6,6 @@ from typing import TYPE_CHECKING, Self, Unpack
 from uuid import uuid4
 
 import msgspec
-from apscheduler.jobstores.base import JobLookupError
 
 from duty_types import index_duties_by_slot
 from observability import ErrorType, HandledRuntimeError
@@ -74,7 +71,6 @@ class AttestationService(ValidatorDutyService):
 
         self.attestation_data_provider = AttestationDataProvider(
             multi_beacon_node=self.multi_beacon_node,
-            scheduler=self.scheduler,
             spec=self.spec,
             timeouts=self.cli_args.timeouts,
         )
@@ -129,19 +125,15 @@ class AttestationService(ValidatorDutyService):
         else:
             attestation_due_s = self._attestation_due_s
 
-        _produce_deadline = dt.datetime.fromtimestamp(
-            timestamp=self.beacon_chain.get_timestamp_for_slot(slot)
-            + attestation_due_s,
-            tz=dt.UTC,
+        _produce_deadline = (
+            self.beacon_chain.get_timestamp_for_slot(slot) + attestation_due_s
         )
 
-        self.scheduler.add_job(
-            func=self.attest_if_not_yet_attested,
-            trigger="date",
-            next_run_time=_produce_deadline,
-            kwargs=dict(slot=slot),
-            id=_PRODUCE_JOB_ID.format(duty_slot=slot),
-            replace_existing=True,
+        self.task_manager.schedule_at(
+            _produce_deadline,
+            _PRODUCE_JOB_ID.format(duty_slot=slot),
+            self.attest_if_not_yet_attested,
+            slot=slot,
         )
 
         # At the start of an epoch, update duties
@@ -393,10 +385,7 @@ class AttestationService(ValidatorDutyService):
             )
 
         if head_event is not None:
-            with contextlib.suppress(JobLookupError):
-                self.scheduler.remove_job(
-                    job_id=_PRODUCE_JOB_ID.format(duty_slot=slot),
-                )
+            self.task_manager.cancel_scheduled(_PRODUCE_JOB_ID.format(duty_slot=slot))
 
         duties = self._get_duties_for_slot(slot)
 
@@ -435,19 +424,16 @@ class AttestationService(ValidatorDutyService):
         else:
             aggregate_due_s = self._aggregate_due_s
 
-        aggregation_run_time = dt.datetime.fromtimestamp(
-            timestamp=self.beacon_chain.get_timestamp_for_slot(slot) + aggregate_due_s,
-            tz=dt.UTC,
+        aggregation_run_time = (
+            self.beacon_chain.get_timestamp_for_slot(slot) + aggregate_due_s
         )
-        self.scheduler.add_job(
+        self.task_manager.schedule_at(
+            aggregation_run_time,
+            f"{self.__class__.__name__}.aggregate_attestations-slot-{slot}-{uuid4()}",
             self.aggregate_attestations,
-            kwargs=dict(
-                slot=slot,
-                att_data=att_data,
-                aggregator_duties=aggregator_duties,
-            ),
-            next_run_time=aggregation_run_time,
-            id=f"{self.__class__.__name__}.aggregate_attestations-slot-{slot}-{uuid4()}",
+            slot=slot,
+            att_data=att_data,
+            aggregator_duties=aggregator_duties,
         )
 
     def _is_aggregator_by_committee_length(

@@ -1,9 +1,6 @@
 import asyncio
-import datetime as dt
 import logging
 from typing import TYPE_CHECKING
-
-from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from schemas import SchemaBeaconAPI
 from spec import AttestationData, Checkpoint
@@ -19,7 +16,6 @@ class AttestationDataProvider:
     def __init__(
         self,
         multi_beacon_node: MultiBeaconNode,
-        scheduler: AsyncIOScheduler,
         timeouts: "Timeouts",
         spec: "SpecGloas",
     ):
@@ -29,14 +25,6 @@ class AttestationDataProvider:
         self.spec = spec
 
         self._timeouts = timeouts
-
-        scheduler.add_job(
-            self.prune,
-            "interval",
-            minutes=10,
-            next_run_time=dt.datetime.now(tz=dt.UTC),
-            id=f"{self.__class__.__name__}.prune",
-        )
 
         self.source_checkpoint_confirmation_cache: dict[int, Checkpoint] = {}
         self.target_checkpoint_confirmation_cache: dict[int, Checkpoint] = {}
@@ -59,8 +47,14 @@ class AttestationDataProvider:
             self.target_checkpoint_confirmation_cache.clear()
 
     def _cache_checkpoints(self, source: Checkpoint, target: Checkpoint) -> None:
-        self.source_checkpoint_confirmation_cache[source.epoch] = source
-        self.target_checkpoint_confirmation_cache[target.epoch] = target
+        for cache, checkpoint in (
+            (self.source_checkpoint_confirmation_cache, source),
+            (self.target_checkpoint_confirmation_cache, target),
+        ):
+            cache[checkpoint.epoch] = checkpoint
+            # Keep the three newest epochs even if responses arrive out of order.
+            if len(cache) > 3:
+                del cache[min(cache)]
 
     async def _confirm_finality_checkpoints(
         self,
@@ -179,20 +173,3 @@ class AttestationDataProvider:
             )
         else:
             return att_data
-
-    def prune(self) -> None:
-        # Only keep up to 3 most recent checkpoints in the checkpoint confirmation cache
-        self.source_checkpoint_confirmation_cache = dict(
-            sorted(
-                self.source_checkpoint_confirmation_cache.items(),
-                key=lambda item: int(item[0]),
-                reverse=True,
-            )[:3]
-        )
-        self.target_checkpoint_confirmation_cache = dict(
-            sorted(
-                self.target_checkpoint_confirmation_cache.items(),
-                key=lambda item: int(item[0]),
-                reverse=True,
-            )[:3]
-        )

@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import datetime as dt
 import warnings
 from collections.abc import AsyncIterable
 from dataclasses import dataclass, fields
@@ -116,7 +115,6 @@ class BeaconNode(ApiClient):
         self._ignore_spec_mismatch = vero.cli_args.ignore_spec_mismatch
         self._force_json_wire_format = vero.cli_args.force_json_wire_format
 
-        self.scheduler = vero.scheduler
         self.task_manager = vero.task_manager
 
         self.initialized = False
@@ -177,12 +175,10 @@ class BeaconNode(ApiClient):
             )
 
         # Regularly refresh the version of the beacon node
-        self.scheduler.add_job(
+        self.task_manager.schedule_periodic(
+            600,
+            f"{self.__class__.__name__}.update_node_version-{self.netloc}-{id(self):x}",
             self.update_node_version,
-            "interval",
-            minutes=10,
-            next_run_time=dt.datetime.now(tz=dt.UTC),
-            id=f"{self.__class__.__name__}.update_node_version-{self.base_url}",
         )
 
         self.score = BeaconNode.MAX_SCORE
