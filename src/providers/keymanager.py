@@ -143,6 +143,7 @@ class Keymanager(SignatureProvider):
                     RemoteSigner(
                         url,
                         vero=self.vero,
+                        timeouts=self.vero.cli_args.timeouts,
                         process_pool_executor=self.process_pool_executor,
                     )
                 )

@@ -142,6 +142,7 @@ async def run_services(vero: Vero) -> None:
                 RemoteSigner(
                     url=vero.cli_args.remote_signer_url,
                     vero=vero,
+                    timeouts=vero.cli_args.timeouts,
                     process_pool_executor=process_pool_executor,
                 )
             )

@@ -12,11 +12,14 @@ from schemas import SchemaRemoteSigner
 
 
 async def test_remote_signer_timeouts(vero: Vero) -> None:
-    vero.cli_args.timeouts = Timeouts(
+    timeouts = Timeouts(
         remote_signer_low_priority_ms=7500, remote_signer_high_priority_ms=2400
     )
     async with RemoteSigner(
-        url="http://localhost:9000", vero=vero, process_pool_executor=None
+        url="http://localhost:9000",
+        vero=vero,
+        process_pool_executor=None,
+        timeouts=timeouts,
     ) as signer:
         assert signer.low_priority_client_session is not None
         assert signer.high_priority_client_session is not None
@@ -30,7 +33,10 @@ async def test_remote_signer_healthcheck_not_supported(
     signer_url = remote_signer_mock.server_url
     remote_signer_mock.get(f"{signer_url}/healthcheck", status=404)
     async with RemoteSigner(
-        url=signer_url, vero=vero, process_pool_executor=None
+        url=signer_url,
+        vero=vero,
+        process_pool_executor=None,
+        timeouts=vero.cli_args.timeouts,
     ) as signer:
         assert len(vero.task_manager._tasks) == 1
         poll_health_task = next(t for t in vero.task_manager._tasks)
@@ -85,7 +91,10 @@ async def test_sign_in_batches_preserves_signature_associations(
         )
 
     signer = RemoteSigner(
-        url=signer_url, vero=None, process_pool_executor=process_pool_executor
+        url=signer_url,
+        vero=None,
+        process_pool_executor=process_pool_executor,
+        timeouts=Timeouts(),
     )
     results = await signer.sign_in_batches(messages, identifiers, batch_size=2)
 

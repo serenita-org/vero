@@ -276,6 +276,9 @@ Specify each timeout as a positive integer in milliseconds. Each setting applies
 to all configured nodes or signers of that type. Longer waits during a duty
 leave less time for fallback within the same slot.
 
+For total HTTP request timeouts of 5000 ms or more, aiohttp rounds the
+deadline up to the next whole second. This can add up to one second to the wait.
+
 #### Beacon node connections and startup
 
 **`--timeout-beacon-node-connect-ms`** (default **1000 ms**)

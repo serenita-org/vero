@@ -84,13 +84,11 @@ class RemoteSigner(SignatureProvider):
         vero: Vero | None,
         process_pool_executor: ProcessPoolExecutor | None,
         *,
-        timeouts: Timeouts | None = None,
+        timeouts: Timeouts,
     ):
         self.logger = logging.getLogger(self.__class__.__name__)
 
-        self._timeouts = (
-            vero.cli_args.timeouts if vero is not None else timeouts or Timeouts()
-        )
+        self._timeouts = timeouts
         self.url = url
         # netloc without the user+password part to avoid
         # exposing credentials in telemetry / unexpectedly
