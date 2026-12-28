@@ -1,5 +1,6 @@
 import re
 from copy import copy
+from unittest.mock import patch
 
 import msgspec
 import pytest
@@ -195,8 +196,19 @@ async def test_beacon_node_timeouts(vero: Vero) -> None:
     try:
         assert node.client_session.timeout.sock_connect == 0.75
         assert node.client_session.timeout.total == 12.5
-        assert node._timeout_event_stream == 45
-        assert node._timeout_attestation_data == 0.8
-        assert node._timeout_block_root == 1.5
+
+        with patch.object(node, "_make_request", side_effect=TimeoutError) as request:
+            with pytest.raises(TimeoutError):
+                await node.produce_attestation_data(slot=1)
+            assert request.call_args.kwargs["timeout"].total == 0.8
+
+            with pytest.raises(TimeoutError):
+                await node.get_block_root(block_id="head")
+            assert request.call_args.kwargs["timeout"].total == 1.5
+
+        with patch.object(node.client_session, "get", side_effect=TimeoutError) as get:
+            with pytest.raises(TimeoutError):
+                await anext(aiter(node.subscribe_to_events(topics=["head_v2"])))
+            assert get.call_args.kwargs["timeout"].sock_read == 45
     finally:
         await node.client_session.close()

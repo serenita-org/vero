@@ -28,10 +28,7 @@ class AttestationDataProvider:
         self.multi_beacon_node = multi_beacon_node
         self.spec = spec
 
-        self._timeout_head_event_att_data = timeouts.beacon_node_head_match_ms / 1_000
-        self._timeout_head_event_checkpoint_confirmation = (
-            timeouts.beacon_node_checkpoint_ms / 1_000
-        )
+        self._timeouts = timeouts
 
         scheduler.add_job(
             self.prune,
@@ -134,7 +131,7 @@ class AttestationDataProvider:
                     expected_head_block_root=head_event_block_root,
                     slot=slot,
                 ),
-                timeout=self._timeout_head_event_att_data,
+                timeout=self._timeouts.beacon_node_head_match_ms / 1_000,
             )
         except TimeoutError:
             # We only have a limited amount of time to attest. If we are unable to retrieve
@@ -164,7 +161,7 @@ class AttestationDataProvider:
                     target=att_data.target,
                     slot=slot,
                 ),
-                timeout=self._timeout_head_event_checkpoint_confirmation,
+                timeout=self._timeouts.beacon_node_checkpoint_confirmation_ms / 1_000,
             )
         except TimeoutError:
             # Failed to confirm the checkpoints for the AttestationData we retrieved.

@@ -22,7 +22,7 @@ class Timeouts(msgspec.Struct, frozen=True, kw_only=True):
     beacon_node_block_root_ms: int = 1000
     beacon_node_attestation_data_ms: int = 500
     beacon_node_head_match_ms: int = 500
-    beacon_node_checkpoint_ms: int = 1000
+    beacon_node_checkpoint_confirmation_ms: int = 1000
     beacon_node_block_production_soft_ms: int | None = None
     beacon_node_block_publication_ms: int = 1000
     remote_signer_low_priority_ms: int = 10000
@@ -381,7 +381,7 @@ def get_parser() -> argparse.ArgumentParser:
         "beacon_node_block_root_ms": "Head block root lookup for sync committee duties.",
         "beacon_node_attestation_data_ms": "Each attestation data request.",
         "beacon_node_head_match_ms": "Finding attestation data matching the head event, including retries.",
-        "beacon_node_checkpoint_ms": "Confirming source and target checkpoints, including retries.",
+        "beacon_node_checkpoint_confirmation_ms": "Confirming source and target checkpoints, including retries.",
         "beacon_node_block_production_soft_ms": "Time from slot start to compare block values. Defaults to half the pre-Gloas attestation deadline.",
         "beacon_node_block_publication_ms": "Wait for self-built Gloas block publication before fetching the payload envelope.",
         "remote_signer_low_priority_ms": "Public key retrieval and low-priority signing.",

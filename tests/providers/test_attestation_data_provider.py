@@ -46,7 +46,7 @@ async def attestation_data_provider(
         scheduler=vero.scheduler,
         spec=vero.spec,
         # Leave time for fallback in a one-second test slot.
-        timeouts=Timeouts(beacon_node_checkpoint_ms=100),
+        timeouts=Timeouts(beacon_node_checkpoint_confirmation_ms=100),
     )
 
 

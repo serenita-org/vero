@@ -329,7 +329,7 @@ Limits the total time, including retries, for any node to return attestation
 data whose block root matches the head event. Increasing the per-request
 timeout alone leaves this limit unchanged.
 
-**`--timeout-beacon-node-checkpoint-ms`** (default **1000 ms**)
+**`--timeout-beacon-node-checkpoint-confirmation-ms`** (default **1000 ms**)
 
 Limits the total time for enough nodes to confirm both the source and target
 checkpoints. Increase it to allow more retries, or increase

@@ -56,10 +56,12 @@ class BlockProposalService(ValidatorDutyService):
             )
             / 1_000
         )
-        soft_timeout_ms = self.cli_args.timeouts.beacon_node_block_production_soft_ms
-        self._block_production_soft_timeout = (
-            soft_timeout_ms / 1_000
-            if soft_timeout_ms is not None
+        timeout_block_production_soft_ms = (
+            self.cli_args.timeouts.beacon_node_block_production_soft_ms
+        )
+        self._timeout_block_production_soft_s = (
+            timeout_block_production_soft_ms / 1_000
+            if timeout_block_production_soft_ms is not None
             else attestation_due_s / 2
         )
 
@@ -590,9 +592,9 @@ class BlockProposalService(ValidatorDutyService):
                 )
 
             try:
-                soft_timeout = max(
+                remaining_soft_timeout_s = max(
                     0.0,
-                    self._block_production_soft_timeout
+                    self._timeout_block_production_soft_s
                     - self.beacon_chain.time_since_slot_start(slot=slot),
                 )
                 (
@@ -605,7 +607,7 @@ class BlockProposalService(ValidatorDutyService):
                     builder_config=builder_config,
                     randao_reveal=randao_reveal,
                     fork=fork,
-                    soft_timeout=soft_timeout,
+                    remaining_soft_timeout_s=remaining_soft_timeout_s,
                 )
             except Exception as e:
                 self.logger.exception(
@@ -762,17 +764,17 @@ class BlockProposalService(ValidatorDutyService):
                 # it.
                 # Keep the wait bounded so a slow block publication response does not
                 # prevent us from attempting to publish the envelope in time.
-                publication_timeout = (
+                timeout_block_publication_s = (
                     self.cli_args.timeouts.beacon_node_block_publication_ms / 1_000
                 )
                 try:
                     await asyncio.wait_for(
                         asyncio.shield(block_publication_task),
-                        timeout=publication_timeout,
+                        timeout=timeout_block_publication_s,
                     )
                 except TimeoutError:
                     self.logger.warning(
-                        f"Block publication still pending for slot {slot} after {publication_timeout:g}s; "
+                        f"Block publication still pending for slot {slot} after {timeout_block_publication_s:g}s; "
                         "attempting payload envelope publication"
                     )
 
