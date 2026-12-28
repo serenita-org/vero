@@ -1,5 +1,7 @@
 # CLI Reference
 
+### Network and storage
+
 #### `--network`
 
 **[required]** The network to use, one of `mainnet`, `gnosis`, `hoodi`, `chiado`, `custom`.
@@ -14,18 +16,11 @@ Path to a custom network configuration file.
 
 ___
 
-#### `--remote-signer-url`
+#### `--data-dir`
 
-URL of the remote signer, e.g. `http://remote-signer:9000`.
-If provided, Vero automatically handles duties for all validator keys
-present on the remote signer.
+The directory to use for storing persistent data. Defaults to `/vero/data`.
 
-!!! note ""
-
-    This flag is mutually exclusive with `--enable-keymanager-api`.
-    One of the two must be specified as the validator key source.
-
-___
+### Beacon nodes and attestation consensus
 
 #### `--beacon-node-urls`
 
@@ -60,6 +55,7 @@ ___
 A comma-separated list of beacon node URLs —e.g. `http://beacon-node-1:5052,http://beacon-node-2:5052,http://beacon-node-3:5052`—
 to exclusively use for block proposals. When performing a block proposal duty,
 only these beacon nodes will be used to produce and publish blocks.
+
 ___
 
 #### `--attestation-consensus-threshold`
@@ -84,16 +80,100 @@ Defaults to a majority of beacon nodes (>50%) agreeing.
 
 ___
 
+#### `--ignore-spec-mismatch`
+
+Ignores a mismatch between spec values returned by a beacon node and
+spec values included in Vero (which normally prevents such beacon nodes
+from being used).
+
+This flag can be used when a beacon node does not yet support new spec
+values (e.g. for upcoming network upgrades).
+
+___
+
+#### `--force-json-wire-format`
+
+Forces Vero to use JSON encoding in Beacon API requests.
+
+JSON is less performant but can make debugging issues easier.
+
+### Validator keys and signing
+
+#### `--remote-signer-url`
+
+URL of the remote signer, e.g. `http://remote-signer:9000`.
+If provided, Vero automatically handles duties for all validator keys
+present on the remote signer.
+
+!!! note ""
+
+    This flag is mutually exclusive with `--enable-keymanager-api`.
+    One of the two must be specified as the validator key source.
+
+___
+
+#### `--enable-keymanager-api`
+
+Enables Vero's [Keymanager API](../usage/keymanager_api.md).
+
+!!! note ""
+
+    This flag is mutually exclusive with `--remote-signer-url`.
+    One of the two must be specified as the validator key source.
+
+___
+
+#### `--keymanager-api-token-file-path`
+
+Path to a file containing the bearer token used for Keymanager API
+authentication. If no path is provided, a file called
+`keymanager-api-token.txt` will be created in Vero's data directory.
+
+___
+
+#### `--keymanager-api-address`
+
+The Keymanager API server listen address. Defaults to `localhost`.
+
+___
+
+#### `--keymanager-api-port`
+
+The Keymanager API server port number. Defaults to `8001`.
+
+___
+
+#### `--enable-doppelganger-detection`
+
+Enables doppelganger detection during startup.
+
+??? note "More information"
+
+    When enabled, Vero pauses its validator duties for up to three epochs
+    while it scans the network for attestations (or any other signs that
+    your validator keys are already active elsewhere). If activity is
+    detected, Vero aborts startup.
+
+    Do not rely on this as your only protection against running the same
+    keys in two places—it's a best‑effort safeguard only.
+
+    **Notes**
+
+    - You may need to explicitly enable liveness tracking on your primary
+    connected beacon node.
+    - Keys hot‑loaded via the Keymanager API become active immediately;
+    doppelganger detection will only be attempted on Vero's next startup.
+    - Operational Tip: Restart Vero in the final slots of an epoch to
+    minimize missed attestations.
+
+### Block proposals
+
 #### `--fee-recipient`
 
 **[required]** The fee recipient address to use during block proposals.
 
 Can be set individually for each validator through the [Keymanager API](../usage/keymanager_api.md).
-___
 
-#### `--data-dir`
-
-The directory to use for storing persistent data. Defaults to `/vero/data`.
 ___
 
 #### `--graffiti`
@@ -101,6 +181,7 @@ ___
 The graffiti string to use during block proposals. Defaults to an empty string.
 
 Can be set individually for each validator through the [Keymanager API](../usage/keymanager_api.md).
+
 ___
 
 #### `--gas-limit`
@@ -129,11 +210,12 @@ GET endpoint reports the effective preference for the current slot.
     | chiado   |  17000000 |
     | custom   | 100000000 |
 
-___
+### External builders
 
 #### `--use-external-builder`
 
 Provide this flag to submit validator registrations to external builders.
+
 ___
 
 #### `--builder-urls`
@@ -144,6 +226,7 @@ Append a `#0x…` fragment to override a builder's request authentication data f
 Vero uses hostname-derived authentication data for URLs without an override.
 
 See the [Sidecars section](../usage/mev.md#sidecars) for an example of an auth data override.
+
 ___
 
 #### `--builder-boost-factor`
@@ -154,78 +237,27 @@ post-multiplication, is higher than the locally built block's value.
 
 Defaults to `90`. This means an externally built block must be
 ~11% more valuable to be chosen over a locally built block.
+
 ___
 
 #### `--builder-min-bid`
 
 The minimum value of a builder bid required to be included. In GWei.
 Defaults to `0`.
+
 ___
 
 #### `--builder-max-execution-payment`
 
 The maximum allowed value of a trusted payment from an external builder bid.
 In GWei. Defaults to `0`.
-___
 
-#### `--enable-doppelganger-detection`
-
-Enables doppelganger detection during startup.
-
-??? note "More information"
-
-    When enabled, Vero pauses its validator duties for up to three epochs
-    while it scans the network for attestations (or any other signs that
-    your validator keys are already active elsewhere). If activity is
-    detected, Vero aborts startup.
-
-    Do not rely on this as your only protection against running the same
-    keys in two places—it's a best‑effort safeguard only.
-
-    **Notes**
-
-    - You may need to explicitly enable liveness tracking on your primary
-    connected beacon node.
-    - Keys hot‑loaded via the Keymanager API become active immediately;
-    doppelganger detection will only be attempted on Vero's next startup.
-    - Operational Tip: Restart Vero in the final slots of an epoch to
-    minimize missed attestations.
-
-___
-
-#### `--enable-keymanager-api`
-
-Enables Vero's [Keymanager API](../usage/keymanager_api.md).
-
-!!! note ""
-
-    This flag is mutually exclusive with `--remote-signer-url`.
-    One of the two must be specified as the validator key source._
-
-___
-
-#### `--keymanager-api-token-file-path`
-
-Path to a file containing the bearer token used for Keymanager API
-authentication. If no path is provided, a file called
-`keymanager-api-token.txt` will be created in Vero's data directory.
-___
-
-#### `--keymanager-api-address`
-
-The Keymanager API server listen address. Defaults to `localhost`.
-
-___
-
-#### `--keymanager-api-port`
-
-The Keymanager API server port number. Defaults to `8001`.
-
-___
+### Metrics and logging
 
 #### `--metrics-address`
 
 The metrics server listen address. Defaults to `localhost`.
+
 ___
 
 #### `--metrics-port`
@@ -238,28 +270,7 @@ ___
 
 The logging level to use, one of `CRITICAL, ERROR, WARNING, INFO, DEBUG`. Defaults to `INFO`.
 
-___
-
-#### `--ignore-spec-mismatch`
-
-Ignores a mismatch between spec values returned by a beacon node and
-spec values included in Vero (which normally prevents such beacon nodes
-from being used).
-
-This flag can be used when a beacon node does not yet support new spec
-values (e.g. for upcoming network upgrades).
-
-___
-
-#### `--force-json-wire-format`
-
-Forces Vero to use JSON encoding in Beacon API requests.
-
-JSON is less performant but can make debugging issues easier.
-
-___
-
-### Advanced timeouts
+### Timeouts {#timeouts}
 
 Specify each timeout as a positive integer in milliseconds. Each setting applies
 to all configured nodes or signers of that type. Longer waits during a duty
@@ -357,7 +368,7 @@ messages.
 Limits each remote signer health check. A timeout lowers the signer’s health
 score.
 
-### Dangerous Flags
+### Dangerous flags
 
 ??? danger "Expand"
 

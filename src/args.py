@@ -368,9 +368,9 @@ def get_parser() -> argparse.ArgumentParser:
         help="[DANGEROUS] Disables Vero's proactive slashing detection.",
     )
     group = parser.add_argument_group(
-        "Advanced timeouts",
+        "Timeouts",
         "Specify positive integers in milliseconds. See "
-        "https://vero.docs.serenita.io/reference/cli_reference/#advanced-timeouts",
+        "https://vero.docs.serenita.io/reference/cli_reference/#timeouts",
     )
     defaults = Timeouts()
     descriptions = {
