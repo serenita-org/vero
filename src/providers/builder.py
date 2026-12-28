@@ -1,12 +1,11 @@
 import asyncio
-import ipaddress
 import logging
 from typing import TYPE_CHECKING
 
 from yarl import URL
 
-from args import split_builder_url
 from schemas import SchemaBeaconAPI, SchemaRemoteSigner, SchemaShared
+from spec.utils import get_default_auth_data, split_builder_url
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -14,25 +13,6 @@ if TYPE_CHECKING:
     from providers import SignatureProvider
 
     from .vero import Vero
-
-
-def get_default_auth_data(url: URL) -> bytes:
-    host = url.host
-    if host is None:
-        raise ValueError(f"No host in URL: {url}")
-
-    if ":" in host:  # IPv6 literal
-        address = ipaddress.IPv6Address(host)
-        mapped = address.ipv4_mapped
-        if mapped is not None:
-            # Auth data requires hex groups; newer Python versions use mixed notation.
-            value = int(mapped)
-            host = f"::ffff:{value >> 16:x}:{value & 0xFFFF:x}"
-        else:
-            host = address.compressed
-        host = f"[{host}]"
-
-    return host.encode("ascii")
 
 
 class Builder:

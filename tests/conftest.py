@@ -12,7 +12,7 @@ from unittest import mock
 import prometheus_client
 import pytest
 
-from args import CLIArgs, _process_attestation_consensus_threshold
+from args import CLIArgs
 from observability import init_observability
 from providers import (
     BeaconChain,
@@ -90,7 +90,7 @@ def cli_args(
     indirect_params = getattr(request, "param", {})
     beacon_node_urls = indirect_params.get("beacon_node_urls", beacon_node_urls)
     attestation_consensus_threshold = indirect_params.get(
-        "attestation_consensus_threshold", None
+        "attestation_consensus_threshold", len(beacon_node_urls) // 2 + 1
     )
     use_external_builder = indirect_params.get("use_external_builder", False)
     ignore_spec_mismatch = indirect_params.get("ignore_spec_mismatch", False)
@@ -102,9 +102,7 @@ def cli_args(
         remote_signer_url=None if enable_keymanager_api else remote_signer_url,
         beacon_node_urls=beacon_node_urls,
         beacon_node_urls_proposal=beacon_node_urls_proposal,
-        attestation_consensus_threshold=_process_attestation_consensus_threshold(
-            attestation_consensus_threshold, beacon_node_urls
-        ),
+        attestation_consensus_threshold=attestation_consensus_threshold,
         fee_recipient="0xfee0000000000000000000000000000000000000",
         data_dir=str(tmp_path),
         graffiti=encode_graffiti("graffiti-in-pytest"),
