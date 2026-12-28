@@ -296,11 +296,8 @@ Block production and liveness checks only have a connection timeout.
 
 **`--timeout-beacon-node-init-ms`** (default **300000 ms**, or 5 minutes)
 
-Vero starts the timer before initializing beacon nodes. It waits for the first
-attempt on every regular node, then every proposal-only node, before checking
-the deadline. If enough regular nodes have initialized by then, startup
-continues even if the deadline has passed. Otherwise, Vero waits for retries
-until the deadline and aborts startup if too few nodes are ready.
+How long Vero waits for enough beacon nodes to initialize before aborting
+startup.
 
 **`--timeout-beacon-node-event-stream-ms`** (default **60000 ms**)
 
