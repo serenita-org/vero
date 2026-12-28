@@ -135,8 +135,6 @@ class BeaconNode(ApiClient):
             return Fork.GLOAS
         if epoch >= int(self.spec.FULU_FORK_EPOCH):
             return Fork.FULU
-        if epoch >= int(self.spec.ELECTRA_FORK_EPOCH):
-            return Fork.ELECTRA
         raise NotImplementedError(f"Unsupported fork for {epoch=}")
 
     @property

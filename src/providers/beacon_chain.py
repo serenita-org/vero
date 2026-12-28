@@ -35,12 +35,6 @@ class BeaconChain:
         self.SLOTS_PER_EPOCH = int(spec.SLOTS_PER_EPOCH)
         self.SLOT_DURATION_MS = int(spec.SLOT_DURATION_MS)
 
-        self.ELECTRA_FORK_EPOCH = int(spec.ELECTRA_FORK_EPOCH)
-        self.ELECTRA_FORK = SchemaRemoteSigner.Fork(
-            previous_version=spec.DENEB_FORK_VERSION.to_obj(),
-            current_version=spec.ELECTRA_FORK_VERSION.to_obj(),
-            epoch=str(self.ELECTRA_FORK_EPOCH),
-        )
         self.FULU_FORK_EPOCH = int(spec.FULU_FORK_EPOCH)
         self.FULU_FORK = SchemaRemoteSigner.Fork(
             previous_version=spec.ELECTRA_FORK_VERSION.to_obj(),
@@ -68,8 +62,6 @@ class BeaconChain:
             return self.GLOAS_FORK
         if slot_epoch >= self.FULU_FORK_EPOCH:
             return self.FULU_FORK
-        if slot_epoch >= self.ELECTRA_FORK_EPOCH:
-            return self.ELECTRA_FORK
         raise NotImplementedError(f"Unsupported fork for epoch {slot_epoch}")
 
     def get_fork_info(self, slot: int) -> SchemaRemoteSigner.ForkInfo:
@@ -102,8 +94,6 @@ class BeaconChain:
             return SchemaShared.Fork.GLOAS
         if current_epoch >= self.FULU_FORK_EPOCH:
             return SchemaShared.Fork.FULU
-        if current_epoch >= self.ELECTRA_FORK_EPOCH:
-            return SchemaShared.Fork.ELECTRA
         raise NotImplementedError(f"Unsupported fork for {current_epoch=}")
 
     async def _precise_wait_for_timestamp(self, timestamp: float) -> None:

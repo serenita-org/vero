@@ -47,11 +47,6 @@ def _profile_program_run() -> Generator[None, None, None]:
     ("fork", "return_self_built_payload"),
     [
         pytest.param(
-            Fork.ELECTRA,
-            False,
-            id="Electra",
-        ),
-        pytest.param(
             Fork.FULU,
             False,
             id="Fulu",

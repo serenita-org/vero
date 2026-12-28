@@ -23,7 +23,6 @@ async def test_update_duties(ptc_service: PtcService) -> None:
 @pytest.mark.parametrize(
     "fork",
     [
-        pytest.param(Fork.ELECTRA, id="Electra"),
         pytest.param(Fork.FULU, id="Fulu"),
         pytest.param(Fork.GLOAS, id="Gloas"),
     ],

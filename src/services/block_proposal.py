@@ -262,12 +262,9 @@ class BlockProposalService(ValidatorDutyService):
         # TODO [remove post-Gloas]
         self.logger.debug("Calling prepare_beacon_proposer")
 
-        if self.beacon_chain.current_fork not in (
-            SchemaShared.Fork.ELECTRA,
-            SchemaShared.Fork.FULU,
-        ):
+        if self.beacon_chain.current_fork is not SchemaShared.Fork.FULU:
             self.logger.debug(
-                "Skipping prepare_beacon_proposer - not on ELECTRA/FULU",
+                "Skipping prepare_beacon_proposer - not on FULU",
             )
             return
 
@@ -306,10 +303,7 @@ class BlockProposalService(ValidatorDutyService):
         if not self.cli_args.use_external_builder:
             return
 
-        if self.beacon_chain.current_fork not in (
-            SchemaShared.Fork.ELECTRA,
-            SchemaShared.Fork.FULU,
-        ):
+        if self.beacon_chain.current_fork is not SchemaShared.Fork.FULU:
             return
 
         _batch_size = 512

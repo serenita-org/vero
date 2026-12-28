@@ -18,7 +18,7 @@ from providers.beacon_node import BadRequest
 from schemas import SchemaShared
 from spec.base import Version
 from spec.common import Uint64
-from tests.ssz_objects import make_block_electra_fulu
+from tests.ssz_objects import make_block_fulu
 
 
 @pytest.mark.parametrize(
@@ -29,7 +29,7 @@ from tests.ssz_objects import make_block_electra_fulu
     "response_fork",
     [
         pytest.param(SchemaShared.Fork.FULU, id="matching-fork"),
-        pytest.param(SchemaShared.Fork.ELECTRA, id="wrong-fork"),
+        pytest.param(SchemaShared.Fork.GLOAS, id="wrong-fork"),
     ],
 )
 async def test_produce_block_v3_response(
@@ -38,7 +38,7 @@ async def test_produce_block_v3_response(
     vero: Vero,
     beacon_node_mocks: list[aiointercept],
 ) -> None:
-    block = make_block_electra_fulu(slot=1, blinded=False)
+    block = make_block_fulu(slot=1, blinded=False)
     # Conflicting JSON metadata exercises the precedence of the HTTP headers.
     response_body = (
         msgspec.json.encode(
@@ -85,7 +85,7 @@ async def test_produce_block_v3_response(
             encoded_builder_config=None,
         )
         if response_fork != SchemaShared.Fork.FULU:
-            with pytest.raises(ValueError, match="Expected fork fulu, got electra"):
+            with pytest.raises(ValueError, match="Expected fork fulu, got gloas"):
                 await request
             return
         response = await request

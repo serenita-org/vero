@@ -7,7 +7,7 @@ from spec import Preset, initialize_preset, preset_types
 
 
 @pytest.mark.parametrize("preset", get_args(Preset))
-@pytest.mark.parametrize("fork", [Fork.ELECTRA, Fork.FULU, Fork.GLOAS])
+@pytest.mark.parametrize("fork", [Fork.FULU, Fork.GLOAS])
 def test_initialize_preset_selects_one_coherent_type_bundle(
     preset: Preset,
     fork: Fork,

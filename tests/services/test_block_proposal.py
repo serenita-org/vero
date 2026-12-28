@@ -249,7 +249,6 @@ async def test_register_validators(
 @pytest.mark.parametrize(
     "fork",
     [
-        pytest.param(Fork.ELECTRA, id="Electra"),
         pytest.param(Fork.FULU, id="Fulu"),
         pytest.param(Fork.GLOAS, id="Gloas"),
     ],

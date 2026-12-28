@@ -7,7 +7,6 @@ UpperCaseForkString = NewType("UpperCaseForkString", str)
 
 
 class Fork(Enum):
-    ELECTRA = "electra"
     FULU = "fulu"
     GLOAS = "gloas"
 
