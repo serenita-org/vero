@@ -40,7 +40,7 @@ from tests.ssz_objects import (
     bitvector,
     make_attestation,
     make_attestation_data,
-    make_block_electra_fulu,
+    make_block_fulu,
     make_block_gloas,
     make_contribution,
     make_execution_payload_envelope_gloas,
@@ -179,9 +179,7 @@ def _mocked_beacon_node_endpoints(
             headers = kwargs["headers"]
 
             fork = beacon_chain.current_fork
-            _data = make_block_electra_fulu(
-                slot=slot, blinded=execution_payload_blinded
-            )
+            _data = make_block_fulu(slot=slot, blinded=execution_payload_blinded)
 
             # Not correct parsing but sufficient for our purposes
             response_content_type = (
@@ -248,7 +246,6 @@ def _mocked_beacon_node_endpoints(
 
         if re.match("/eth/v2/validator/aggregate_attestation", url.raw_path):
             if beacon_chain.current_fork not in (
-                Fork.ELECTRA,
                 Fork.FULU,
                 Fork.GLOAS,
             ):
@@ -453,7 +450,7 @@ def _mocked_beacon_node_endpoints(
 
             assert fork == beacon_chain.current_fork
 
-            if fork in (Fork.ELECTRA, Fork.FULU):
+            if fork is Fork.FULU:
                 type_name = "SignedBeaconBlockContents"
             elif fork is Fork.GLOAS:
                 type_name = "SignedBeaconBlock"
@@ -487,24 +484,20 @@ def _mocked_beacon_node_endpoints(
             headers = kwargs["headers"]
             fork = Fork[headers[ETH_CONSENSUS_VERSION].upper()]
 
-            if fork not in (
-                Fork.ELECTRA,
-                Fork.FULU,
-            ):
+            if fork is not Fork.FULU:
                 raise NotImplementedError(f"Unsupported fork {fork}")
 
             assert fork == beacon_chain.current_fork
 
-            if fork in (Fork.ELECTRA, Fork.FULU):
-                signed_block_type = get_type(
-                    "SignedBlindedBeaconBlock",
-                    fork=fork.value,
-                    preset=preset_types().preset,
-                )
-                if headers[CONTENT_TYPE] == ContentType.JSON.value:
-                    _ = signed_block_type.load_json(kwargs["data"])
-                else:
-                    _ = signed_block_type.load_ssz(kwargs["data"])
+            signed_block_type = get_type(
+                "SignedBlindedBeaconBlock",
+                fork=fork.value,
+                preset=preset_types().preset,
+            )
+            if headers[CONTENT_TYPE] == ContentType.JSON.value:
+                _ = signed_block_type.load_json(kwargs["data"])
+            else:
+                _ = signed_block_type.load_ssz(kwargs["data"])
 
             return _json_response()
 
@@ -565,7 +558,6 @@ def _mocked_beacon_node_endpoints(
 
         if re.match("/eth/v2/beacon/pool/attestations", url.raw_path):
             if beacon_chain.current_fork in (
-                Fork.ELECTRA,
                 Fork.FULU,
                 Fork.GLOAS,
             ):

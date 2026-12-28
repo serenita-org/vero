@@ -74,7 +74,7 @@ def make_contribution(**overrides: Any) -> SyncCommitteeContribution:
     return contribution_type.from_json(msgspec.json.encode(value))
 
 
-def _block_body_electra_fulu(*, blinded: bool) -> dict[str, Any]:
+def _block_body_fulu(*, blinded: bool) -> dict[str, Any]:
     preset_config = preset_constants()
     execution_common = {
         "parent_hash": ZERO_ROOT,
@@ -126,14 +126,14 @@ def _block_body_electra_fulu(*, blinded: bool) -> dict[str, Any]:
     }
 
 
-def make_block_electra_fulu(*, slot: int, blinded: bool) -> BeaconBlock:
+def make_block_fulu(*, slot: int, blinded: bool) -> BeaconBlock:
     block_types = preset_types()
     block = {
         "slot": str(slot),
         "proposer_index": "123",
         "parent_root": "0xcbe950dda3533e3c257fd162b33d791f9073eb42e4da21def569451e9323c33e",
         "state_root": "0xd9f5a83718a7657f50bc3c5be8c2b2fd7f051f44d2962efdde1e30cee881e7f6",
-        "body": _block_body_electra_fulu(blinded=blinded),
+        "body": _block_body_fulu(blinded=blinded),
     }
     block_type = bind_type(
         "BlindedBeaconBlock" if blinded else "BeaconBlockContents",

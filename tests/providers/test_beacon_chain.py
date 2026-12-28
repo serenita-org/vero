@@ -66,3 +66,26 @@ async def test_fulu_to_gloas_transition(
         await chain.on_new_slot()
         assert_current_fork(Fork.GLOAS)
         assert caplog.messages.count(transition) == 1
+
+
+def test_fulu_is_earliest_supported_fork() -> None:
+    spec, _ = get_network_spec(Network.MAINNET)
+    genesis = get_genesis_for_network(Network.MAINNET)
+    first_slot = int(spec.FULU_FORK_EPOCH) * int(spec.SLOTS_PER_EPOCH)
+
+    with mock.patch.object(
+        BeaconChain, "current_slot", new_callable=mock.PropertyMock
+    ) as slot:
+        slot.return_value = first_slot - 1
+        with pytest.raises(NotImplementedError, match="Unsupported fork"):
+            BeaconChain(spec, genesis, mock.Mock())
+
+        slot.return_value = first_slot
+        chain = BeaconChain(spec, genesis, mock.Mock())
+        assert chain.current_fork is Fork.FULU
+        assert (
+            chain.get_fork(first_slot).previous_version
+            == spec.ELECTRA_FORK_VERSION.to_obj()
+        )
+        with pytest.raises(NotImplementedError, match="Unsupported fork"):
+            chain.get_fork(first_slot - 1)

@@ -150,7 +150,6 @@ async def test_update_duties_refreshes_due_soon_first_without_emptying_slot(
 @pytest.mark.parametrize(
     "fork",
     [
-        pytest.param(Fork.ELECTRA, id="Electra"),
         pytest.param(Fork.FULU, id="Fulu"),
         pytest.param(Fork.GLOAS, id="Gloas"),
     ],
@@ -227,7 +226,6 @@ async def test_attest_to_invalid_slot(
 @pytest.mark.parametrize(
     "fork",
     [
-        pytest.param(Fork.ELECTRA, id="Electra"),
         pytest.param(Fork.FULU, id="Fulu"),
     ],
     indirect=True,
