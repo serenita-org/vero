@@ -323,7 +323,7 @@ share a deadline at the start of the next slot.
 Applies to each individual request for attestation data. A single request can
 time out and trigger a warning even if checkpoint confirmation succeeds.
 
-**`--timeout-beacon-node-head-match-ms`** (default **500 ms**)
+**`--timeout-beacon-node-attestation-data-head-match-ms`** (default **500 ms**)
 
 Limits the total time, including retries, for any node to return attestation
 data whose block root matches the head event. Increasing the per-request

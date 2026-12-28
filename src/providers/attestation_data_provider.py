@@ -131,7 +131,8 @@ class AttestationDataProvider:
                     expected_head_block_root=head_event_block_root,
                     slot=slot,
                 ),
-                timeout=self._timeouts.beacon_node_head_match_ms / 1_000,
+                timeout=self._timeouts.beacon_node_attestation_data_head_match_ms
+                / 1_000,
             )
         except TimeoutError:
             # We only have a limited amount of time to attest. If we are unable to retrieve

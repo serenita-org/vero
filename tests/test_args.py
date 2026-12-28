@@ -442,7 +442,7 @@ def test_invalid_timeout(value: str) -> None:
     ("flag", "request_ms", "head_match_ms"),
     [
         ("--timeout-beacon-node-attestation-data-ms=800", 800, 500),
-        ("--timeout-beacon-node-head-match-ms=900", 500, 900),
+        ("--timeout-beacon-node-attestation-data-head-match-ms=900", 500, 900),
     ],
 )
 def test_independent_attestation_timeouts(
@@ -450,7 +450,7 @@ def test_independent_attestation_timeouts(
 ) -> None:
     timeouts = parse_cli_args([*MINIMUM_ARG_LIST, flag]).timeouts
     assert timeouts.beacon_node_attestation_data_ms == request_ms
-    assert timeouts.beacon_node_head_match_ms == head_match_ms
+    assert timeouts.beacon_node_attestation_data_head_match_ms == head_match_ms
 
 
 def test_parse_cli_args_full_set() -> None:
@@ -466,7 +466,7 @@ def test_parse_cli_args_full_set() -> None:
         "--timeout-beacon-node-event-stream-ms=1204",
         "--timeout-beacon-node-block-root-ms=1205",
         "--timeout-beacon-node-attestation-data-ms=1206",
-        "--timeout-beacon-node-head-match-ms=1207",
+        "--timeout-beacon-node-attestation-data-head-match-ms=1207",
         "--timeout-beacon-node-checkpoint-confirmation-ms=1208",
         "--timeout-beacon-node-block-production-soft-ms=1213",
         "--timeout-beacon-node-block-publication-ms=1214",
@@ -506,7 +506,7 @@ def test_parse_cli_args_full_set() -> None:
         "timeout_beacon_node_event_stream_ms": 1204,
         "timeout_beacon_node_block_root_ms": 1205,
         "timeout_beacon_node_attestation_data_ms": 1206,
-        "timeout_beacon_node_head_match_ms": 1207,
+        "timeout_beacon_node_attestation_data_head_match_ms": 1207,
         "timeout_beacon_node_checkpoint_confirmation_ms": 1208,
         "timeout_beacon_node_block_production_soft_ms": 1213,
         "timeout_beacon_node_block_publication_ms": 1214,
