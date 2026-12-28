@@ -17,6 +17,7 @@ import pytest
 from aiohttp.web_exceptions import HTTPRequestTimeout
 from aiointercept import CallbackResult, aiointercept
 
+from args import Timeouts
 from providers import BeaconChain, MultiBeaconNode, Vero
 from schemas import SchemaShared
 from schemas.shared import Fork
@@ -95,8 +96,8 @@ async def test_initialize(
                     exception=True,
                 )
 
+        vero.cli_args.timeouts = Timeouts(beacon_node_init_ms=1000)
         mbn_base = MultiBeaconNode(vero=vero)
-        mbn_base._init_timeout = 1
         for bn in mbn_base.beacon_nodes:
             bn._init_retry_interval = 0.1
 
@@ -165,8 +166,8 @@ async def test_initialize_retry_logic(
                 payload=dict(data=spec.to_obj()),
             ),
         )
+        vero.cli_args.timeouts = Timeouts(beacon_node_init_ms=1000)
         mbn_base = MultiBeaconNode(vero=vero)
-        mbn_base._init_timeout = 1
         for bn in mbn_base.beacon_nodes:
             bn._init_retry_interval = 0.1
 

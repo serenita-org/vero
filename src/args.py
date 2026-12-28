@@ -14,12 +14,29 @@ from spec.configs import Network
 from spec.utils import decode_graffiti, encode_graffiti
 
 
+class Timeouts(msgspec.Struct, frozen=True, kw_only=True):
+    beacon_node_connect_ms: int = 1000
+    beacon_node_request_ms: int = 10000
+    beacon_node_init_ms: int = 300000
+    beacon_node_event_stream_ms: int = 60000
+    beacon_node_block_root_ms: int = 1000
+    beacon_node_attestation_data_ms: int = 500
+    beacon_node_attestation_data_head_match_ms: int = 500
+    beacon_node_checkpoint_confirmation_ms: int = 1000
+    beacon_node_block_production_soft_ms: int | None = None
+    beacon_node_block_publication_ms: int = 1000
+    remote_signer_low_priority_ms: int = 10000
+    remote_signer_high_priority_ms: int = 5000
+    remote_signer_healthcheck_ms: int = 1000
+
+
 class CLIArgs(msgspec.Struct, kw_only=True):
     network: Network
     network_custom_config_path: str | None
     remote_signer_url: str | None
     beacon_node_urls: list[str]
     beacon_node_urls_proposal: list[str]
+    timeouts: Timeouts = Timeouts()
     attestation_consensus_threshold: int
     fee_recipient: str
     data_dir: str
@@ -41,6 +58,15 @@ class CLIArgs(msgspec.Struct, kw_only=True):
     ignore_spec_mismatch: bool
     force_json_wire_format: bool
     disable_slashing_detection: bool
+
+
+def _positive_timeout_ms(value: str) -> int:
+    timeout = int(value)
+    if timeout <= 0:
+        raise argparse.ArgumentTypeError(
+            "Timeout must be a positive number of milliseconds"
+        )
+    return timeout
 
 
 def _validate_url(url: str) -> str:
@@ -135,9 +161,14 @@ def log_cli_arg_values(validated_args: CLIArgs) -> None:
         if action.dest == "help":
             continue
 
-        validated_arg_value = getattr(
-            validated_args, action.dest.removeprefix("DANGER____")
-        )
+        if action.dest.startswith("timeout_"):
+            validated_arg_value = getattr(
+                validated_args.timeouts, action.dest.removeprefix("timeout_")
+            )
+        else:
+            validated_arg_value = getattr(
+                validated_args, action.dest.removeprefix("DANGER____")
+            )
         if isinstance(validated_arg_value, list):
             validated_arg_value = ",".join(validated_arg_value)
         elif action.dest == "graffiti":
@@ -336,6 +367,39 @@ def get_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="[DANGEROUS] Disables Vero's proactive slashing detection.",
     )
+    group = parser.add_argument_group(
+        "Timeouts",
+        "Specify positive integers in milliseconds. See "
+        "https://vero.docs.serenita.io/reference/cli_reference/#timeouts",
+    )
+    defaults = Timeouts()
+    descriptions = {
+        "beacon_node_connect_ms": "New beacon node connection.",
+        "beacon_node_request_ms": "Total time for requests without a specific timeout.",
+        "beacon_node_init_ms": "Beacon node initialization.",
+        "beacon_node_event_stream_ms": "Event stream inactivity.",
+        "beacon_node_block_root_ms": "Head block root lookup for sync committee duties.",
+        "beacon_node_attestation_data_ms": "Each attestation data request.",
+        "beacon_node_attestation_data_head_match_ms": "Finding attestation data matching the head event, including retries.",
+        "beacon_node_checkpoint_confirmation_ms": "Confirming source and target checkpoints, including retries.",
+        "beacon_node_block_production_soft_ms": "Time from slot start to compare block values. Defaults to half the pre-Gloas attestation deadline.",
+        "beacon_node_block_publication_ms": "Wait for self-built Gloas block publication before fetching the payload envelope.",
+        "remote_signer_low_priority_ms": "Public key retrieval and low-priority signing.",
+        "remote_signer_high_priority_ms": "Block, RANDAO, attestation and sync committee message signing.",
+        "remote_signer_healthcheck_ms": "Remote signer health check.",
+    }
+    for name in Timeouts.__struct_fields__:
+        default = getattr(defaults, name)
+        description = descriptions[name]
+        if default is not None:
+            description += " Default %(default)s ms."
+        group.add_argument(
+            f"--timeout-{name.replace('_', '-')}",
+            type=_positive_timeout_ms,
+            default=default,
+            metavar="MS",
+            help=description,
+        )
     return parser
 
 
@@ -395,6 +459,12 @@ def parse_cli_args(args: Sequence[str]) -> CLIArgs:
             else None,
             beacon_node_urls=beacon_node_urls,
             beacon_node_urls_proposal=beacon_node_urls_proposal,
+            timeouts=Timeouts(
+                **{
+                    name: getattr(parsed_args, f"timeout_{name}")
+                    for name in Timeouts.__struct_fields__
+                }
+            ),
             attestation_consensus_threshold=_process_attestation_consensus_threshold(
                 value=parsed_args.attestation_consensus_threshold,
                 beacon_node_urls=beacon_node_urls,

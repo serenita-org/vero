@@ -1,5 +1,7 @@
 # CLI Reference
 
+### Network and storage
+
 #### `--network`
 
 **[required]** The network to use, one of `mainnet`, `gnosis`, `hoodi`, `chiado`, `custom`.
@@ -14,18 +16,11 @@ Path to a custom network configuration file.
 
 ___
 
-#### `--remote-signer-url`
+#### `--data-dir`
 
-URL of the remote signer, e.g. `http://remote-signer:9000`.
-If provided, Vero automatically handles duties for all validator keys
-present on the remote signer.
+The directory to use for storing persistent data. Defaults to `/vero/data`.
 
-!!! note ""
-
-    This flag is mutually exclusive with `--enable-keymanager-api`.
-    One of the two must be specified as the validator key source.
-
-___
+### Beacon nodes and attestation consensus
 
 #### `--beacon-node-urls`
 
@@ -60,6 +55,7 @@ ___
 A comma-separated list of beacon node URLs —e.g. `http://beacon-node-1:5052,http://beacon-node-2:5052,http://beacon-node-3:5052`—
 to exclusively use for block proposals. When performing a block proposal duty,
 only these beacon nodes will be used to produce and publish blocks.
+
 ___
 
 #### `--attestation-consensus-threshold`
@@ -84,16 +80,100 @@ Defaults to a majority of beacon nodes (>50%) agreeing.
 
 ___
 
+#### `--ignore-spec-mismatch`
+
+Ignores a mismatch between spec values returned by a beacon node and
+spec values included in Vero (which normally prevents such beacon nodes
+from being used).
+
+This flag can be used when a beacon node does not yet support new spec
+values (e.g. for upcoming network upgrades).
+
+___
+
+#### `--force-json-wire-format`
+
+Forces Vero to use JSON encoding in Beacon API requests.
+
+JSON is less performant but can make debugging issues easier.
+
+### Validator keys and signing
+
+#### `--remote-signer-url`
+
+URL of the remote signer, e.g. `http://remote-signer:9000`.
+If provided, Vero automatically handles duties for all validator keys
+present on the remote signer.
+
+!!! note ""
+
+    This flag is mutually exclusive with `--enable-keymanager-api`.
+    One of the two must be specified as the validator key source.
+
+___
+
+#### `--enable-keymanager-api`
+
+Enables Vero's [Keymanager API](../usage/keymanager_api.md).
+
+!!! note ""
+
+    This flag is mutually exclusive with `--remote-signer-url`.
+    One of the two must be specified as the validator key source.
+
+___
+
+#### `--keymanager-api-token-file-path`
+
+Path to a file containing the bearer token used for Keymanager API
+authentication. If no path is provided, a file called
+`keymanager-api-token.txt` will be created in Vero's data directory.
+
+___
+
+#### `--keymanager-api-address`
+
+The Keymanager API server listen address. Defaults to `localhost`.
+
+___
+
+#### `--keymanager-api-port`
+
+The Keymanager API server port number. Defaults to `8001`.
+
+___
+
+#### `--enable-doppelganger-detection`
+
+Enables doppelganger detection during startup.
+
+??? note "More information"
+
+    When enabled, Vero pauses its validator duties for up to three epochs
+    while it scans the network for attestations (or any other signs that
+    your validator keys are already active elsewhere). If activity is
+    detected, Vero aborts startup.
+
+    Do not rely on this as your only protection against running the same
+    keys in two places—it's a best‑effort safeguard only.
+
+    **Notes**
+
+    - You may need to explicitly enable liveness tracking on your primary
+    connected beacon node.
+    - Keys hot‑loaded via the Keymanager API become active immediately;
+    doppelganger detection will only be attempted on Vero's next startup.
+    - Operational Tip: Restart Vero in the final slots of an epoch to
+    minimize missed attestations.
+
+### Block proposals
+
 #### `--fee-recipient`
 
 **[required]** The fee recipient address to use during block proposals.
 
 Can be set individually for each validator through the [Keymanager API](../usage/keymanager_api.md).
-___
 
-#### `--data-dir`
-
-The directory to use for storing persistent data. Defaults to `/vero/data`.
 ___
 
 #### `--graffiti`
@@ -101,6 +181,7 @@ ___
 The graffiti string to use during block proposals. Defaults to an empty string.
 
 Can be set individually for each validator through the [Keymanager API](../usage/keymanager_api.md).
+
 ___
 
 #### `--gas-limit`
@@ -129,11 +210,12 @@ GET endpoint reports the effective preference for the current slot.
     | chiado   |  17000000 |
     | custom   | 100000000 |
 
-___
+### External builders
 
 #### `--use-external-builder`
 
 Provide this flag to submit validator registrations to external builders.
+
 ___
 
 #### `--builder-urls`
@@ -144,6 +226,7 @@ Append a `#0x…` fragment to override a builder's request authentication data f
 Vero uses hostname-derived authentication data for URLs without an override.
 
 See the [Sidecars section](../usage/mev.md#sidecars) for an example of an auth data override.
+
 ___
 
 #### `--builder-boost-factor`
@@ -154,78 +237,27 @@ post-multiplication, is higher than the locally built block's value.
 
 Defaults to `90`. This means an externally built block must be
 ~11% more valuable to be chosen over a locally built block.
+
 ___
 
 #### `--builder-min-bid`
 
 The minimum value of a builder bid required to be included. In GWei.
 Defaults to `0`.
+
 ___
 
 #### `--builder-max-execution-payment`
 
 The maximum allowed value of a trusted payment from an external builder bid.
 In GWei. Defaults to `0`.
-___
 
-#### `--enable-doppelganger-detection`
-
-Enables doppelganger detection during startup.
-
-??? note "More information"
-
-    When enabled, Vero pauses its validator duties for up to three epochs
-    while it scans the network for attestations (or any other signs that
-    your validator keys are already active elsewhere). If activity is
-    detected, Vero aborts startup.
-
-    Do not rely on this as your only protection against running the same
-    keys in two places—it's a best‑effort safeguard only.
-
-    **Notes**
-
-    - You may need to explicitly enable liveness tracking on your primary
-    connected beacon node.
-    - Keys hot‑loaded via the Keymanager API become active immediately;
-    doppelganger detection will only be attempted on Vero's next startup.
-    - Operational Tip: Restart Vero in the final slots of an epoch to
-    minimize missed attestations.
-
-___
-
-#### `--enable-keymanager-api`
-
-Enables Vero's [Keymanager API](../usage/keymanager_api.md).
-
-!!! note ""
-
-    This flag is mutually exclusive with `--remote-signer-url`.
-    One of the two must be specified as the validator key source._
-
-___
-
-#### `--keymanager-api-token-file-path`
-
-Path to a file containing the bearer token used for Keymanager API
-authentication. If no path is provided, a file called
-`keymanager-api-token.txt` will be created in Vero's data directory.
-___
-
-#### `--keymanager-api-address`
-
-The Keymanager API server listen address. Defaults to `localhost`.
-
-___
-
-#### `--keymanager-api-port`
-
-The Keymanager API server port number. Defaults to `8001`.
-
-___
+### Metrics and logging
 
 #### `--metrics-address`
 
 The metrics server listen address. Defaults to `localhost`.
+
 ___
 
 #### `--metrics-port`
@@ -238,28 +270,105 @@ ___
 
 The logging level to use, one of `CRITICAL, ERROR, WARNING, INFO, DEBUG`. Defaults to `INFO`.
 
-___
+### Timeouts {#timeouts}
 
-#### `--ignore-spec-mismatch`
+Specify each timeout as a positive integer in milliseconds. Each setting applies
+to all configured nodes or signers of that type. Longer waits during a duty
+leave less time for fallback within the same slot.
 
-Ignores a mismatch between spec values returned by a beacon node and
-spec values included in Vero (which normally prevents such beacon nodes
-from being used).
+For total HTTP request timeouts of 5000 ms or more, aiohttp rounds the
+deadline up to the next whole second. This can add up to one second to the wait.
 
-This flag can be used when a beacon node does not yet support new spec
-values (e.g. for upcoming network upgrades).
+#### Beacon node connections and startup
 
-___
+**`--timeout-beacon-node-connect-ms`** (default **1000 ms**)
 
-#### `--force-json-wire-format`
+Limits the time to establish a new connection. Connection time counts toward
+the total request timeout. Raising this limit alone cannot extend the total
+timeout.
 
-Forces Vero to use JSON encoding in Beacon API requests.
+**`--timeout-beacon-node-request-ms`** (default **10000 ms**)
 
-JSON is less performant but can make debugging issues easier.
+Sets the default total time for a request, including reading the response.
+This covers duty and validator lookups and block publication.
+Requests with their own timeouts override this default.
+Block production and liveness checks only have a connection timeout.
 
-___
+**`--timeout-beacon-node-init-ms`** (default **300000 ms**, or 5 minutes)
 
-### Dangerous Flags
+How long Vero waits for enough beacon nodes to initialize before aborting
+startup.
+
+**`--timeout-beacon-node-event-stream-ms`** (default **60000 ms**)
+
+Limits the time between reads from the event stream. Keepalives reset the
+timer. After a timeout, Vero waits 10 seconds before reconnecting.
+
+**`--timeout-beacon-node-block-root-ms`** (default **1000 ms**)
+
+Limits the head block root lookup when a sync committee duty runs without a
+head event.
+
+#### Attestation data and checkpoint confirmation
+
+After a head event, Vero first looks for matching attestation data. The
+checkpoint confirmation timer starts only after Vero finds a match.
+If either step times out, Vero falls back to requiring
+`--attestation-consensus-threshold` nodes to agree on the full attestation data,
+even if the block root differs from the head event. Both steps and the fallback
+share a deadline at the start of the next slot.
+
+**`--timeout-beacon-node-attestation-data-ms`** (default **500 ms**)
+
+Applies to each individual request for attestation data. A single request can
+time out and trigger a warning even if checkpoint confirmation succeeds.
+
+**`--timeout-beacon-node-attestation-data-head-match-ms`** (default **500 ms**)
+
+Limits the total time, including retries, for any node to return attestation
+data whose block root matches the head event. Increasing the per-request
+timeout alone leaves this limit unchanged.
+
+**`--timeout-beacon-node-checkpoint-confirmation-ms`** (default **1000 ms**)
+
+Limits the total time for enough nodes to confirm both the source and target
+checkpoints. Increase it to allow more retries, or increase
+`--timeout-beacon-node-attestation-data-ms` to give each attempt more time.
+
+#### Block proposal
+
+**`--timeout-beacon-node-block-production-soft-ms`** (defaults to **half the pre-Gloas attestation deadline**)
+
+Sets the deadline for comparing block values, measured from slot start.
+If all nodes respond sooner, Vero selects the best usable block immediately.
+If none is usable by the deadline, Vero takes the first usable block that
+arrives afterward.
+
+**`--timeout-beacon-node-block-publication-ms`** (default **1000 ms**)
+
+Limits how long Vero waits for a self-built Gloas block to be published before
+fetching its payload envelope. If the wait expires, publication continues in
+the background.
+
+#### Remote signer
+
+**`--timeout-remote-signer-low-priority-ms`** (default **10000 ms**)
+
+Applies to public key retrieval and low-priority signing requests. These
+include selection proofs, aggregates, sync contributions, validator
+registrations, payload attestations and execution payload envelopes.
+
+**`--timeout-remote-signer-high-priority-ms`** (default **5000 ms**)
+
+Applies to signing blocks, RANDAO reveals, attestations and sync committee
+messages.
+
+**`--timeout-remote-signer-healthcheck-ms`** (default **1000 ms**)
+
+Limits each remote signer health check. A timeout lowers the signer’s health
+score.
+
+### Dangerous flags
 
 ??? danger "Expand"
 

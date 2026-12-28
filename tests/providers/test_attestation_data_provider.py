@@ -11,6 +11,7 @@ import pytest
 from aiointercept import CallbackResult, aiointercept
 from yarl import URL
 
+from args import Timeouts
 from providers import AttestationDataProvider, BeaconChain, MultiBeaconNode, Vero
 from schemas import SchemaBeaconAPI
 from spec import Checkpoint
@@ -40,18 +41,13 @@ async def attestation_data_provider(
     multi_beacon_node: MultiBeaconNode,
     vero: Vero,
 ) -> AttestationDataProvider:
-    adp = AttestationDataProvider(
+    return AttestationDataProvider(
         multi_beacon_node=multi_beacon_node,
         scheduler=vero.scheduler,
         spec=vero.spec,
+        # Leave time for fallback in a one-second test slot.
+        timeouts=Timeouts(beacon_node_checkpoint_confirmation_ms=100),
     )
-    # Default timeout is 1000 ms which doesn't work well for tests
-    # where the slot time is 1000 ms - it doesn't leave any room for
-    # the fallback mechanism.
-    # => We lower the timeout here to be able to test what happens
-    # when the timeout is reached
-    adp._timeout_head_event_checkpoint_confirmation = 0.1
-    return adp
 
 
 def _assert_consensus_logged(

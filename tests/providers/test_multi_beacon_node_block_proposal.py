@@ -33,7 +33,7 @@ class BlockResponse:
 
 @pytest.mark.parametrize("beacon_node_mocks", [3], indirect=True)
 @pytest.mark.parametrize(
-    ("responses", "soft_timeout", "expected_node", "expected_value"),
+    ("responses", "remaining_soft_timeout_s", "expected_node", "expected_value"),
     [
         pytest.param(
             {
@@ -152,7 +152,7 @@ class BlockResponse:
 )
 async def test_produce_block(
     responses: dict[str, BlockResponse | None],
-    soft_timeout: float,
+    remaining_soft_timeout_s: float,
     expected_node: str | None,
     expected_value: int | None,
     multi_beacon_node: MultiBeaconNode,
@@ -197,7 +197,7 @@ async def test_produce_block(
         ),
         randao_reveal="randao",
         fork=SchemaShared.Fork.GLOAS,
-        soft_timeout=soft_timeout,
+        remaining_soft_timeout_s=remaining_soft_timeout_s,
     )
     if expected_node is None:
         with pytest.raises(
@@ -215,7 +215,7 @@ async def test_produce_block(
 
     expected_response = responses[expected_node]
     assert expected_response is not None
-    if 0 < soft_timeout < expected_response.delay:
+    if 0 < remaining_soft_timeout_s < expected_response.delay:
         messages = caplog.messages
         timeout_index = messages.index("Block production timeout reached.")
         assert any(

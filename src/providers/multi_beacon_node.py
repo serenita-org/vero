@@ -97,10 +97,7 @@ class MultiBeaconNode:
         self._attestation_consensus_threshold = (
             vero.cli_args.attestation_consensus_threshold
         )
-        # On startup, wait for beacon nodes to initialize for 5 minutes
-        # before raising an Exception.
         self._skip_init = skip_init
-        self._init_timeout = 300
         self._shutdown_event = vero.shutdown_event
         self._request_cleanups: set[asyncio.Future[list[Any]]] = set()
 
@@ -112,7 +109,7 @@ class MultiBeaconNode:
                 bn.initialized = True
             return
 
-        deadline = time.monotonic() + self._init_timeout
+        deadline = time.monotonic() + self.cli_args.timeouts.beacon_node_init_ms / 1_000
 
         def _init_error_message() -> str:
             return (
@@ -305,7 +302,7 @@ class MultiBeaconNode:
         builder_config: SchemaBeaconAPI.BuilderConfig,
         randao_reveal: str,
         fork: Fork,
-        soft_timeout: float,
+        remaining_soft_timeout_s: float,
     ) -> tuple[BeaconBlock, BeaconNode, str | None]:
         """Choose the highest-value usable block by the soft timeout, or the first after it."""
         beacon_nodes = self.beacon_nodes_proposal or self.initialized_beacon_nodes
@@ -325,9 +322,9 @@ class MultiBeaconNode:
         completed: asyncio.Queue[asyncio.Task[ProducedBlock] | None] = asyncio.Queue()
         # Queue the timeout alongside the responses so fallback uses completion order.
         timeout = None
-        if soft_timeout > 0:
+        if remaining_soft_timeout_s > 0:
             timeout = asyncio.get_running_loop().call_later(
-                soft_timeout, completed.put_nowait, None
+                remaining_soft_timeout_s, completed.put_nowait, None
             )
         else:
             completed.put_nowait(None)

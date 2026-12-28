@@ -53,9 +53,6 @@ from ._api_client import ApiClient
 if TYPE_CHECKING:
     from .vero import Vero
 
-_TIMEOUT_DEFAULT_SOCK_CONNECT = 1
-_TIMEOUT_DEFAULT_TOTAL = 10
-_TIMEOUT_EVENTS_SOCK_READ = 60
 _MAX_SSE_EVENT_BYTES = 16 * 2**20  # 16 MiB
 
 
@@ -89,25 +86,27 @@ class BeaconNode(ApiClient):
         base_url: str,
         vero: "Vero",
     ) -> None:
+        timeouts = vero.cli_args.timeouts
         super().__init__(
             base_url=base_url,
             metrics=vero.metrics,
             service_type=ServiceType.BEACON_NODE,
             timeout=ClientTimeout(
-                sock_connect=_TIMEOUT_DEFAULT_SOCK_CONNECT,
-                total=_TIMEOUT_DEFAULT_TOTAL,
+                sock_connect=timeouts.beacon_node_connect_ms / 1_000,
+                total=timeouts.beacon_node_request_ms / 1_000,
             ),
         )
 
+        self._timeouts = timeouts
         self.spec = vero.spec
-        self._timeout_request_aggregate = (
+        self._timeout_aggregate_s = (
             int(self.spec.SLOT_DURATION_MS)
             - get_slot_component_duration_ms(
                 basis_points=self.spec.AGGREGATE_DUE_BPS,
                 slot_duration_ms=self.spec.SLOT_DURATION_MS,
             )
         ) / 1_000
-        self._timeout_request_contribution = (
+        self._timeout_contribution_s = (
             int(self.spec.SLOT_DURATION_MS)
             - get_slot_component_duration_ms(
                 basis_points=self.spec.CONTRIBUTION_DUE_BPS,
@@ -315,7 +314,7 @@ class BeaconNode(ApiClient):
             ),
             timeout=ClientTimeout(
                 sock_connect=self.client_session.timeout.sock_connect,
-                total=0.5,
+                total=self._timeouts.beacon_node_attestation_data_ms / 1_000,
             ),
         )
 
@@ -390,7 +389,7 @@ class BeaconNode(ApiClient):
             formatted_endpoint_string_params=dict(block_id=block_id),
             timeout=ClientTimeout(
                 sock_connect=self.client_session.timeout.sock_connect,
-                total=1,
+                total=self._timeouts.beacon_node_block_root_ms / 1_000,
             ),
         )
 
@@ -553,7 +552,7 @@ class BeaconNode(ApiClient):
             ),
             timeout=ClientTimeout(
                 sock_connect=self.client_session.timeout.sock_connect,
-                total=self._timeout_request_aggregate,
+                total=self._timeout_aggregate_s,
             ),
         )
 
@@ -594,7 +593,7 @@ class BeaconNode(ApiClient):
             ),
             timeout=ClientTimeout(
                 sock_connect=self.client_session.timeout.sock_connect,
-                total=self._timeout_request_contribution,
+                total=self._timeout_contribution_s,
             ),
         )
 
@@ -1013,8 +1012,8 @@ class BeaconNode(ApiClient):
             headers={"accept": "text/event-stream"},
             timeout=ClientTimeout(
                 total=None,
-                sock_connect=_TIMEOUT_DEFAULT_SOCK_CONNECT,
-                sock_read=_TIMEOUT_EVENTS_SOCK_READ,
+                sock_connect=self.client_session.timeout.sock_connect,
+                sock_read=self._timeouts.beacon_node_event_stream_ms / 1_000,
             ),
         ) as resp:
             await self._raise_for_status(resp)

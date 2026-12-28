@@ -14,6 +14,7 @@ from aiohttp import ClientTimeout
 from aiohttp.hdrs import ACCEPT, CONTENT_TYPE, USER_AGENT
 from yarl import URL
 
+from args import Timeouts
 from observability import get_service_name, get_service_version
 from observability.api_client import RequestLatency, ServiceType
 from providers._headers import ContentType
@@ -35,6 +36,7 @@ class HealthcheckEndpointNotSupported(Exception):
 
 def _sign_messages_in_separate_process(
     remote_signer_url: str,
+    timeouts: Timeouts,
     messages: list[SchemaRemoteSigner.SignableMessageT],
     identifiers: list[str],
     batch_size: int,
@@ -42,7 +44,10 @@ def _sign_messages_in_separate_process(
     async def _sign_messages() -> list[str]:
         signatures: list[str] = []
         async with RemoteSigner(
-            url=remote_signer_url, vero=None, process_pool_executor=None
+            url=remote_signer_url,
+            vero=None,
+            process_pool_executor=None,
+            timeouts=timeouts,
         ) as signer:
             for i in range(0, len(messages), batch_size):
                 messages_batch = messages[i : i + batch_size]
@@ -78,9 +83,12 @@ class RemoteSigner(SignatureProvider):
         url: str,
         vero: Vero | None,
         process_pool_executor: ProcessPoolExecutor | None,
+        *,
+        timeouts: Timeouts,
     ):
         self.logger = logging.getLogger(self.__class__.__name__)
 
+        self._timeouts = timeouts
         self.url = url
         # netloc without the user+password part to avoid
         # exposing credentials in telemetry / unexpectedly
@@ -126,7 +134,9 @@ class RemoteSigner(SignatureProvider):
                     service_type=ServiceType.REMOTE_SIGNER,
                 ),
             ],
-            timeout=ClientTimeout(total=10.0),
+            timeout=ClientTimeout(
+                total=self._timeouts.remote_signer_low_priority_ms / 1_000
+            ),
         )
 
         self.high_priority_client_session = aiohttp.ClientSession(
@@ -138,7 +148,9 @@ class RemoteSigner(SignatureProvider):
                     service_type=ServiceType.REMOTE_SIGNER,
                 ),
             ],
-            timeout=ClientTimeout(total=5.0),
+            timeout=ClientTimeout(
+                total=self._timeouts.remote_signer_high_priority_ms / 1_000
+            ),
         )
 
         if self._run_health_poll:
@@ -305,6 +317,7 @@ class RemoteSigner(SignatureProvider):
             functools.partial(
                 _sign_messages_in_separate_process,
                 remote_signer_url=self.url,
+                timeouts=self._timeouts,
                 messages=messages,
                 identifiers=identifiers,
                 batch_size=batch_size,
@@ -320,7 +333,9 @@ class RemoteSigner(SignatureProvider):
 
         async with session.get(
             _endpoint,
-            timeout=ClientTimeout(total=1.0),
+            timeout=ClientTimeout(
+                total=self._timeouts.remote_signer_healthcheck_ms / 1_000
+            ),
             trace_request_ctx=dict(
                 path=_endpoint,
             ),

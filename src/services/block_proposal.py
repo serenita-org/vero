@@ -40,11 +40,11 @@ class BlockProposalService(ValidatorDutyService):
 
         self.multi_builder = MultiBuilder(vero=self.vero)
 
-        # Block production API requests "soft" time out half-way into the
+        # By default, block production API requests "soft" time out half-way into the
         # pre-Gloas attestation deadline (e.g. 2s for Ethereum, 0.83s for Gnosis Chain).
         # This ensures a single slow beacon node does not delay a block proposal too
         # much.
-        # If no block has been produced by the soft timeout, we wait indefinitely for
+        # If no block has been produced by the soft timeout, we wait for
         # the first block to be produced by any beacon node, and propose that block.
         # Why not adjust it to the smaller ATTESTATION_DUE_BPS_GLOAS post-Gloas?
         # Because the beacon block gets _much_ smaller in Gloas
@@ -56,7 +56,14 @@ class BlockProposalService(ValidatorDutyService):
             )
             / 1_000
         )
-        self._block_production_soft_timeout = 1 / 2 * attestation_due_s
+        timeout_block_production_soft_ms = (
+            self.cli_args.timeouts.beacon_node_block_production_soft_ms
+        )
+        self._timeout_block_production_soft_s = (
+            timeout_block_production_soft_ms / 1_000
+            if timeout_block_production_soft_ms is not None
+            else attestation_due_s / 2
+        )
 
         self.proposer_duties: ProposerDuties = {}
         self.proposer_duties_dependent_roots: dict[int, str] = dict()
@@ -585,9 +592,9 @@ class BlockProposalService(ValidatorDutyService):
                 )
 
             try:
-                soft_timeout = max(
+                remaining_soft_timeout_s = max(
                     0.0,
-                    self._block_production_soft_timeout
+                    self._timeout_block_production_soft_s
                     - self.beacon_chain.time_since_slot_start(slot=slot),
                 )
                 (
@@ -600,7 +607,7 @@ class BlockProposalService(ValidatorDutyService):
                     builder_config=builder_config,
                     randao_reveal=randao_reveal,
                     fork=fork,
-                    soft_timeout=soft_timeout,
+                    remaining_soft_timeout_s=remaining_soft_timeout_s,
                 )
             except Exception as e:
                 self.logger.exception(
@@ -757,13 +764,17 @@ class BlockProposalService(ValidatorDutyService):
                 # it.
                 # Keep the wait bounded so a slow block publication response does not
                 # prevent us from attempting to publish the envelope in time.
+                timeout_block_publication_s = (
+                    self.cli_args.timeouts.beacon_node_block_publication_ms / 1_000
+                )
                 try:
                     await asyncio.wait_for(
-                        asyncio.shield(block_publication_task), timeout=1.0
+                        asyncio.shield(block_publication_task),
+                        timeout=timeout_block_publication_s,
                     )
                 except TimeoutError:
                     self.logger.warning(
-                        f"Block publication still pending for slot {slot} after 1s; "
+                        f"Block publication still pending for slot {slot} after {timeout_block_publication_s:g}s; "
                         "attempting payload envelope publication"
                     )
 

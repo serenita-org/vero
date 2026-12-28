@@ -252,6 +252,7 @@ async def signature_provider(
         async with RemoteSigner(
             url=cli_args.remote_signer_url,
             vero=vero,
+            timeouts=cli_args.timeouts,
             process_pool_executor=process_pool_executor,
         ) as remote_signer:
             yield remote_signer

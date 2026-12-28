@@ -76,6 +76,7 @@ class AttestationService(ValidatorDutyService):
             multi_beacon_node=self.multi_beacon_node,
             scheduler=self.scheduler,
             spec=self.spec,
+            timeouts=self.cli_args.timeouts,
         )
 
         # Group duties by epoch and then by slot.

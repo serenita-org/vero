@@ -1,11 +1,13 @@
 import re
 from copy import copy
+from unittest.mock import patch
 
 import msgspec
 import pytest
 from aiohttp.hdrs import CONTENT_TYPE
 from aiointercept import CallbackResult, aiointercept
 
+from args import Timeouts
 from providers import BeaconNode, Vero
 from providers._headers import (
     ETH_CONSENSUS_BLOCK_VALUE,
@@ -180,3 +182,33 @@ async def test_subscribe_to_events_bad_request(
                 pytest.fail("Unexpected event from a failed subscription")
     finally:
         await beacon_node.client_session.close()
+
+
+async def test_beacon_node_timeouts(vero: Vero) -> None:
+    vero.cli_args.timeouts = Timeouts(
+        beacon_node_connect_ms=750,
+        beacon_node_request_ms=12500,
+        beacon_node_event_stream_ms=45000,
+        beacon_node_attestation_data_ms=800,
+        beacon_node_block_root_ms=1500,
+    )
+    node = BeaconNode(base_url="http://localhost:5052", vero=vero)
+    try:
+        assert node.client_session.timeout.sock_connect == 0.75
+        assert node.client_session.timeout.total == 12.5
+
+        with patch.object(node, "_make_request", side_effect=TimeoutError) as request:
+            with pytest.raises(TimeoutError):
+                await node.produce_attestation_data(slot=1)
+            assert request.call_args.kwargs["timeout"].total == 0.8
+
+            with pytest.raises(TimeoutError):
+                await node.get_block_root(block_id="head")
+            assert request.call_args.kwargs["timeout"].total == 1.5
+
+        with patch.object(node.client_session, "get", side_effect=TimeoutError) as get:
+            with pytest.raises(TimeoutError):
+                await anext(aiter(node.subscribe_to_events(topics=["head_v2"])))
+            assert get.call_args.kwargs["timeout"].sock_read == 45
+    finally:
+        await node.client_session.close()
