@@ -8,7 +8,6 @@ from sqlite3 import IntegrityError
 from types import TracebackType
 from typing import Self
 
-from args import get_default_gas_limit
 from schemas import SchemaRemoteSigner
 from schemas.keymanager_api import (
     DeleteStatus,
@@ -25,6 +24,7 @@ from schemas.keymanager_api import (
     ValidatorGraffiti,
     VoluntaryExit,
 )
+from spec.configs import get_default_gas_limit
 from spec.utils import decode_graffiti
 
 from .db.db import DB

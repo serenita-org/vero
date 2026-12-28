@@ -26,6 +26,16 @@ class Network(Enum):
     CUSTOM = "custom"
 
 
+def get_default_gas_limit(network: Network) -> int:
+    return {
+        Network.MAINNET: 60_000_000,
+        Network.GNOSIS: 17_000_000,
+        Network.HOODI: 60_000_000,
+        Network.CHIADO: 17_000_000,
+        Network.CUSTOM: 100_000_000,
+    }[network]
+
+
 def get_genesis_for_network(network: Network) -> Genesis:
     if network == Network.CUSTOM:
         # For custom networks, genesis data is retrieved on-demand

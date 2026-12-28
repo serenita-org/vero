@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from args import CLIArgs, get_parser, parse_cli_args
+from args import CLIArgs, get_parser, log_cli_arg_values, parse_cli_args
 from spec.configs import Network
 from spec.utils import encode_graffiti
 
@@ -181,14 +181,14 @@ MINIMUM_ARG_LIST = [
         ),
         pytest.param(
             ["--attestation-consensus-threshold=2", *MINIMUM_ARG_LIST],
-            "Invalid value for attestation_consensus_threshold (2) with 1 beacon node(s)",
+            "argument --attestation-consensus-threshold: Cannot exceed the number of beacon nodes (1)",
             {},
             [],
             id="--attestation-consensus-threshold invalid input - threshold impossible to reach",
         ),
         pytest.param(
             ["--attestation-consensus-threshold=0", *MINIMUM_ARG_LIST],
-            "Invalid value for attestation_consensus_threshold: 0",
+            "argument --attestation-consensus-threshold: Expected an integer >= 1",
             {},
             [],
             id="--attestation-consensus-threshold invalid input - 0",
@@ -224,7 +224,7 @@ MINIMUM_ARG_LIST = [
                 "--beacon-node-urls=http://beacon-node:5052",
                 "--fee-recipient=0xGGGG96549debfc6aaec7631051b84ce9a6e11ad2",
             ],
-            "Invalid fee recipient 0xGGGG96549debfc6aaec7631051b84ce9a6e11ad2: ValueError('non-hexadecimal number found",
+            "Invalid fee recipient: 0xGGGG96549debfc6aaec7631051b84ce9a6e11ad2",
             {},
             [],
             id="--fee-recipient invalid input - non-hex character",
@@ -237,11 +237,20 @@ MINIMUM_ARG_LIST = [
             id="--data-dir - relative path",
         ),
         pytest.param(
-            ["--data-dir=/tmp/data", *MINIMUM_ARG_LIST],
+            [
+                "--data-dir=/tmp/data",
+                "--keymanager-api-token-file-path=",
+                *MINIMUM_ARG_LIST,
+            ],
             None,
-            {"data_dir": "/tmp/data"},
+            {
+                "data_dir": "/tmp/data",
+                "keymanager_api_token_file_path": Path(
+                    "/tmp/data/keymanager-api-token.txt"
+                ),
+            },
             ["data_dir: /tmp/data"],
-            id="--data-dir - absolute path",
+            id="--data-dir - absolute path with empty token path",
         ),
         pytest.param(
             ["--graffiti=short", *MINIMUM_ARG_LIST],
@@ -321,6 +330,28 @@ MINIMUM_ARG_LIST = [
             {"gas_limit": None},
             [],
             id="--gas-limit default value Chiado testnet",
+        ),
+        pytest.param(
+            [
+                *MINIMUM_ARG_LIST,
+                "--gas-limit=1",
+                "--metrics-port=0",
+                "--keymanager-api-port=65535",
+                "--builder-boost-factor=0",
+                "--builder-min-bid=0",
+                "--builder-max-execution-payment=0",
+            ],
+            None,
+            {
+                "gas_limit": 1,
+                "metrics_port": 0,
+                "keymanager_api_port": 65535,
+                "builder_boost_factor": 0,
+                "builder_min_bid": 0,
+                "builder_max_execution_payment": 0,
+            },
+            [],
+            id="valid numeric boundaries",
         ),
         pytest.param(
             ["--gas-limit=two", *MINIMUM_ARG_LIST],
@@ -409,6 +440,7 @@ def test_parse_cli_args(
         assert expected_error_message in captured.err
     else:
         parsed_args = parse_cli_args(list_of_args)
+        log_cli_arg_values(parsed_args)
         for attr_name, attr_value in expected_attr_values.items():
             assert getattr(parsed_args, attr_name) == attr_value
 
@@ -431,11 +463,35 @@ def test_invalid_builder_auth_data(
     assert "Builder URL auth_data must be 0x-prefixed hex" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "1.5", "nan"])
-def test_invalid_timeout(value: str) -> None:
+@pytest.mark.parametrize(
+    ("flag", "value", "message"),
+    [
+        ("--fee-recipient", "0x" + "ab" * 19 + "  ", "Invalid fee recipient"),
+        ("--remote-signer-url", "signer", "Invalid URL"),
+        ("--remote-signer-url", "http://[node", "Invalid IPv6 URL"),
+        ("--beacon-node-urls", "http://node:abc", "Invalid URL: port"),
+        ("--beacon-node-urls", "node", "Invalid URL"),
+        ("--beacon-node-urls-proposal", "node", "Invalid URL"),
+        ("--builder-urls", "builder", "Invalid URL"),
+        ("--timeout-beacon-node-connect-ms", "0", "Expected an integer >= 1"),
+        ("--timeout-beacon-node-connect-ms", "-1", "Expected an integer >= 1"),
+        ("--timeout-beacon-node-connect-ms", "1.5", "invalid int value"),
+        ("--timeout-beacon-node-connect-ms", "nan", "invalid int value"),
+        ("--gas-limit", "0", "Expected an integer >= 1"),
+        ("--builder-boost-factor", "-1", "Expected an integer >= 0"),
+        ("--builder-min-bid", "-1", "Expected an integer >= 0"),
+        ("--builder-max-execution-payment", "-1", "Expected an integer >= 0"),
+        ("--metrics-port", "65536", "Expected an integer between 0 and 65535"),
+        ("--keymanager-api-port", "-1", "Expected an integer between 0 and 65535"),
+    ],
+)
+def test_invalid_argument(
+    flag: str, value: str, message: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     with pytest.raises(SystemExit) as exc:
-        parse_cli_args([*MINIMUM_ARG_LIST, f"--timeout-beacon-node-connect-ms={value}"])
+        parse_cli_args([*MINIMUM_ARG_LIST, f"{flag}={value}"])
     assert exc.value.code == 2
+    assert f"argument {flag}: {message}" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -563,10 +619,7 @@ def test_parse_cli_args_full_set() -> None:
                 == expected_attr_values[action.dest]
             )
             continue
-        dest_attribute = action.dest.removeprefix("DANGER____")
-        assert (
-            getattr(parsed_args, dest_attribute) == expected_attr_values[dest_attribute]
-        )
+        assert getattr(parsed_args, action.dest) == expected_attr_values[action.dest]
 
 
 def test_parse_cli_args_minimal_set_with_defaults() -> None:

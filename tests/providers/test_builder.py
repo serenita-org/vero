@@ -1,7 +1,8 @@
 import pytest
 from yarl import URL
 
-from providers.builder import Builder, get_default_auth_data
+from providers.builder import Builder
+from spec.utils import get_default_auth_data
 
 
 @pytest.mark.parametrize(
