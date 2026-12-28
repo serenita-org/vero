@@ -134,10 +134,10 @@ async def test_payload_available_event(
             )
         }
     }
-    scheduler = Mock()
-    monkeypatch.setattr(ptc_service, "scheduler", scheduler)
+    task_manager = Mock()
+    monkeypatch.setattr(ptc_service, "task_manager", task_manager)
     await ptc_service.on_new_slot(slot, is_new_epoch=False)
-    job = scheduler.add_job.call_args.kwargs
+    deadline = task_manager.schedule_at.call_args
     root = "0x" + "12" * 32
     event = SchemaBeaconAPI.ExecutionPayloadAvailableEvent(
         slot=str(slot), block_root=root
@@ -166,7 +166,7 @@ async def test_payload_available_event(
             return final
         assert beacon_node is node
         if response == "slow":
-            await job["func"](**job["kwargs"])
+            await deadline.args[2](**deadline.kwargs)
         if response == "error":
             raise TimeoutError
         return None if response == "empty" else early
@@ -181,14 +181,14 @@ async def test_payload_available_event(
         await handle(event, node)
 
     if response == "ready":
-        scheduler.remove_job.assert_called_once_with(job_id=job["id"])
+        task_manager.cancel_scheduled.assert_called_once_with(deadline.args[1])
         fetch.assert_awaited_once_with(slot=slot, beacon_node=node)
     else:
-        scheduler.remove_job.assert_not_called()
+        task_manager.cancel_scheduled.assert_not_called()
         if response != "slow":
             publish.assert_not_awaited()
             assert ptc_service.has_duty_for_slot(slot)
-            await job["func"](**job["kwargs"])
+            await deadline.args[2](**deadline.kwargs)
         assert fetch.await_count == 2
         fetch.assert_awaited_with(slot=slot)
 

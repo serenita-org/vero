@@ -1,5 +1,4 @@
 import asyncio
-import datetime as dt
 import logging
 import random
 import time
@@ -328,17 +327,9 @@ async def _virtual_clock(monkeypatch: pytest.MonkeyPatch) -> None:
             offset += max(0.0, timeout - (monotonic() - start))
         return events
 
-    class VirtualDateTime(dt.datetime):
-        @classmethod
-        def now(cls, tz: dt.tzinfo | None = None) -> "VirtualDateTime":
-            return cls.fromtimestamp(time.time(), tz)
-
     monkeypatch.setattr(selector, "select", select_with_skip)
     monkeypatch.setattr(time, "monotonic", lambda: monotonic() + offset)
     monkeypatch.setattr(time, "time", lambda: wall_time() + offset)
-    # APScheduler checks both job deadlines and missed runs against datetime.now().
-    monkeypatch.setattr("apscheduler.schedulers.base.datetime", VirtualDateTime)
-    monkeypatch.setattr("apscheduler.executors.base.datetime", VirtualDateTime)
 
 
 @pytest.fixture

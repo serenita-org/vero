@@ -29,7 +29,6 @@ class ValidatorStatusTrackerService:
         self.multi_beacon_node = multi_beacon_node
         self.beacon_chain = vero.beacon_chain
         self.signature_provider = signature_provider
-        self.scheduler = vero.scheduler
         self.task_manager = vero.task_manager
 
         self.logger = logging.getLogger("ValidatorStatusTracker")

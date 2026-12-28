@@ -194,10 +194,10 @@ async def test_initialize_retry_logic(
         assert "Successfully initialized 3/3 beacon nodes" in caplog.messages
         assert len(mbn_base.initialized_beacon_nodes) == 3
 
-        # The above scenario should not result in multiple initialization attempts
-        # for the BeaconNode instances (which cause ConflictingIdError exceptions
-        # in the scheduler for the `update_node_version` job).
-        assert not any("ConflictingIdError" in m for m in caplog.messages)
+        for bn in mbn_base.beacon_nodes:
+            assert (
+                caplog.messages.count(f"Initialized beacon node at {bn.base_url}") == 1
+            )
 
 
 @pytest.mark.parametrize(

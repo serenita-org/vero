@@ -1,13 +1,10 @@
 import asyncio
-import contextlib
-import datetime as dt
 from collections.abc import AsyncIterator
 from types import TracebackType
 from typing import TYPE_CHECKING, Self, Unpack
 from uuid import uuid4
 
 import msgspec
-from apscheduler.jobstores.base import JobLookupError
 
 from observability import ErrorType, HandledRuntimeError
 from schemas import SchemaBeaconAPI, SchemaRemoteSigner, SchemaShared, SchemaValidator
@@ -137,19 +134,15 @@ class SyncCommitteeService(ValidatorDutyService):
         else:
             sync_message_due_s = self._sync_message_due_s
 
-        _produce_deadline = dt.datetime.fromtimestamp(
-            timestamp=self.beacon_chain.get_timestamp_for_slot(slot)
-            + sync_message_due_s,
-            tz=dt.UTC,
+        _produce_deadline = (
+            self.beacon_chain.get_timestamp_for_slot(slot) + sync_message_due_s
         )
 
-        self.scheduler.add_job(
-            func=self.produce_sync_message,
-            trigger="date",
-            next_run_time=_produce_deadline,
-            kwargs=dict(duty_slot=slot),
-            id=_PRODUCE_JOB_ID.format(duty_slot=slot),
-            replace_existing=True,
+        self.task_manager.schedule_at(
+            _produce_deadline,
+            _PRODUCE_JOB_ID.format(duty_slot=slot),
+            self.produce_sync_message,
+            duty_slot=slot,
         )
 
         # Check for validator changes and renew subnet subscriptions each epoch.
@@ -358,10 +351,9 @@ class SyncCommitteeService(ValidatorDutyService):
         if head_event is not None:
             # Cancel the scheduled job that would call this function
             # at 1/3 of the slot time if it has not yet been called
-            with contextlib.suppress(JobLookupError):
-                self.scheduler.remove_job(
-                    job_id=_PRODUCE_JOB_ID.format(duty_slot=duty_slot),
-                )
+            self.task_manager.cancel_scheduled(
+                _PRODUCE_JOB_ID.format(duty_slot=duty_slot)
+            )
 
         if len(sync_committee_members) == 0:
             self.logger.debug(f"No remaining sync duties for slot {duty_slot}")
@@ -451,20 +443,16 @@ class SyncCommitteeService(ValidatorDutyService):
         else:
             contribution_due_s = self._contribution_due_s
 
-        aggregation_run_time = dt.datetime.fromtimestamp(
-            timestamp=self.beacon_chain.get_timestamp_for_slot(duty_slot)
-            + contribution_due_s,
-            tz=dt.UTC,
+        aggregation_run_time = (
+            self.beacon_chain.get_timestamp_for_slot(duty_slot) + contribution_due_s
         )
-        self.scheduler.add_job(
+        self.task_manager.schedule_at(
+            aggregation_run_time,
+            f"{self.__class__.__name__}.aggregate_sync_messages-{duty_slot}-{uuid4()}",
             self.aggregate_sync_messages,
-            kwargs=dict(
-                duty_slot=duty_slot,
-                beacon_block_root=beacon_block_root,
-                duties_with_proofs=duties_with_proofs,
-            ),
-            next_run_time=aggregation_run_time,
-            id=f"{self.__class__.__name__}.aggregate_sync_messages-{duty_slot}-{uuid4()}",
+            duty_slot=duty_slot,
+            beacon_block_root=beacon_block_root,
+            duties_with_proofs=duties_with_proofs,
         )
 
     async def _sign_and_publish_contributions(

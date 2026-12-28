@@ -43,7 +43,6 @@ async def attestation_data_provider(
 ) -> AttestationDataProvider:
     return AttestationDataProvider(
         multi_beacon_node=multi_beacon_node,
-        scheduler=vero.scheduler,
         spec=vero.spec,
         # Leave time for fallback in a one-second test slot.
         timeouts=Timeouts(beacon_node_checkpoint_confirmation_ms=100),
@@ -645,30 +644,24 @@ async def test_checkpoint_confirmed_from_cache(
 
 
 async def test_checkpoint_cache_pruning(
-    attestation_data_provider: AttestationDataProvider, caplog: pytest.LogCaptureFixture
+    attestation_data_provider: AttestationDataProvider,
 ) -> None:
-    for i in range(20):
+    for i in (17, 19, 18, 16, 20):
         attestation_data_provider._cache_checkpoints(
             source=Checkpoint(epoch=i, root=_root(i)),
             target=Checkpoint(epoch=i - 1, root=_root(i)),
         )
 
-    assert len(attestation_data_provider.source_checkpoint_confirmation_cache) == 20
-    assert len(attestation_data_provider.target_checkpoint_confirmation_cache) == 20
-
-    attestation_data_provider.prune()
-
-    assert len(attestation_data_provider.source_checkpoint_confirmation_cache) == 3
-    assert len(attestation_data_provider.target_checkpoint_confirmation_cache) == 3
-
-    assert all(
-        e in attestation_data_provider.source_checkpoint_confirmation_cache
-        for e in (17, 18, 19)
-    )
-    assert all(
-        e in attestation_data_provider.target_checkpoint_confirmation_cache
-        for e in (16, 17, 18)
-    )
+    assert set(attestation_data_provider.source_checkpoint_confirmation_cache) == {
+        18,
+        19,
+        20,
+    }
+    assert set(attestation_data_provider.target_checkpoint_confirmation_cache) == {
+        17,
+        18,
+        19,
+    }
 
 
 @pytest.mark.parametrize(

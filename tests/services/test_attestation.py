@@ -1,5 +1,6 @@
 import asyncio
 import os
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -166,7 +167,7 @@ async def test_update_duties_refreshes_due_soon_first_without_emptying_slot(
 async def test_attest_if_not_yet_attested(
     attestation_service: AttestationService,
     beacon_chain: BeaconChain,
-    validators: list[ValidatorIndexPubkey],
+    random_active_validator: ValidatorIndexPubkey,
     fork: Fork,
     enable_keymanager_api: bool,
     vero: Vero,
@@ -177,12 +178,8 @@ async def test_attest_if_not_yet_attested(
     duty_slot = beacon_chain.current_slot
     duty_epoch = duty_slot // beacon_chain.SLOTS_PER_EPOCH
 
-    first_active_validator = next(
-        v for v in validators if v.status == ValidatorStatus.ACTIVE_ONGOING
-    )
-
     attestation_service.attester_duties[duty_epoch] = {
-        duty_slot: {_attester_duty_with_proof(first_active_validator, duty_slot)}
+        duty_slot: {_attester_duty_with_proof(random_active_validator, duty_slot)}
     }
     attestation_service._last_slot_duty_started_for = 0
     attestation_service._last_slot_duty_completed_for = 0
@@ -198,6 +195,68 @@ async def test_attest_if_not_yet_attested(
     )
     assert attestation_service._last_slot_duty_started_for == duty_slot
     assert attestation_service._last_slot_duty_completed_for == duty_slot
+
+
+@pytest.mark.parametrize("fork", [Fork.FULU, Fork.GLOAS], indirect=True)
+@pytest.mark.parametrize("early_head", [False, True], ids=["deadline", "early-head"])
+async def test_attestation_deadline(
+    attestation_service: AttestationService,
+    beacon_chain: BeaconChain,
+    random_active_validator: ValidatorIndexPubkey,
+    vero: Vero,
+    monkeypatch: pytest.MonkeyPatch,
+    fork: Fork,
+    early_head: bool,
+) -> None:
+    # Count dispatches as well as publications so the duplicate-duty guard
+    # cannot hide a fallback timer that was never cancelled.
+    attest = AsyncMock(wraps=attestation_service.attest_if_not_yet_attested)
+    monkeypatch.setattr(attestation_service, "attest_if_not_yet_attested", attest)
+    published = vero.metrics.vc_published_attestations_c._value
+    before = published.get()
+
+    await beacon_chain.wait_for_next_slot()
+    slot = beacon_chain.current_slot
+    epoch = beacon_chain.current_epoch
+    attestation_service.attester_duties[epoch] = {
+        slot: {_attester_duty_with_proof(random_active_validator, slot)}
+    }
+    await attestation_service.on_new_slot(slot, is_new_epoch=False)
+
+    if early_head:
+        event = SchemaBeaconAPI.HeadV2Event(
+            version=beacon_chain.current_fork,
+            data=SchemaBeaconAPI.HeadV2EventData(
+                slot=str(slot),
+                block="0x9f19cc6499596bdf19be76d80b878ee3326e68cf2ed69cbada9a1f4fe13c51b3",
+                state="0xstate",
+                payload_status="empty",
+                epoch_transition=False,
+                current_epoch_dependent_root="0xcurrent",
+                next_epoch_dependent_root="0xnext",
+                execution_optimistic=False,
+            ),
+        )
+        attestation_service.attester_duties_dependent_roots.update(
+            {
+                epoch: event.data.current_epoch_dependent_root,
+                epoch + 1: event.data.next_epoch_dependent_root,
+            }
+        )
+        await attestation_service.handle_head_event(event, beacon_node_netloc="bn-test")
+        attest.assert_awaited_once_with(slot=slot, head_event=event)
+    else:
+        due = (
+            attestation_service._attestation_due_s_gloas
+            if fork == Fork.GLOAS
+            else attestation_service._attestation_due_s
+        )
+        await asyncio.sleep(due / 2)
+        attest.assert_not_called()
+
+    await beacon_chain.wait_for_next_slot()
+    attest.assert_awaited_once()
+    assert published.get() == before + 1
 
 
 @pytest.mark.parametrize(

@@ -71,7 +71,3 @@ def setup_logging(
     root_logger.addHandler(queue_handler)
     listener = QueueListener(queue, debug_file_handler)
     listener.start()
-
-    if log_level != logging.DEBUG:
-        # apscheduler is quite verbose with default INFO logging
-        logging.getLogger("apscheduler").setLevel(logging.WARNING)

@@ -58,7 +58,6 @@ class ValidatorDutyService:
         ]
         vero = kwargs["vero"]
         self.beacon_chain = vero.beacon_chain
-        self.scheduler = vero.scheduler
         self.task_manager = vero.task_manager
         self.metrics = vero.metrics
         self.cli_args = vero.cli_args

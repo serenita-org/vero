@@ -1,11 +1,8 @@
 import asyncio
-import contextlib
-import datetime as dt
 from types import TracebackType
 from typing import TYPE_CHECKING, Self, Unpack
 
 import msgspec
-from apscheduler.jobstores.base import JobLookupError
 
 from duty_types import index_duties_by_slot
 from observability import ErrorType
@@ -68,19 +65,16 @@ class PtcService(ValidatorDutyService):
         # Schedule attestation job at the attestation deadline in case
         # it is not triggered earlier by a new ExecutionPayloadAvailableEvent,
         # aiming to attest self._payload_attestation_due_s into the slot at the latest.
-        _produce_deadline = dt.datetime.fromtimestamp(
-            timestamp=self.beacon_chain.get_timestamp_for_slot(slot)
-            + self._payload_attestation_due_s,
-            tz=dt.UTC,
+        _produce_deadline = (
+            self.beacon_chain.get_timestamp_for_slot(slot)
+            + self._payload_attestation_due_s
         )
 
-        self.scheduler.add_job(
-            func=self.attest_if_not_yet_attested,
-            trigger="date",
-            next_run_time=_produce_deadline,
-            kwargs=dict(slot=slot),
-            id=_PRODUCE_JOB_ID.format(duty_slot=slot),
-            replace_existing=True,
+        self.task_manager.schedule_at(
+            _produce_deadline,
+            _PRODUCE_JOB_ID.format(duty_slot=slot),
+            self.attest_if_not_yet_attested,
+            slot=slot,
         )
 
         # At the start of an epoch, update duties
@@ -285,10 +279,7 @@ class PtcService(ValidatorDutyService):
                 )
                 return
 
-            with contextlib.suppress(JobLookupError):
-                self.scheduler.remove_job(
-                    job_id=_PRODUCE_JOB_ID.format(duty_slot=slot),
-                )
+            self.task_manager.cancel_scheduled(_PRODUCE_JOB_ID.format(duty_slot=slot))
 
         duties = self._get_duties_for_slot(slot)
         if duties:

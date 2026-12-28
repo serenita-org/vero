@@ -104,8 +104,6 @@ def check_data_dir_permissions(data_dir: Path) -> None:
 
 
 async def run_services(vero: Vero) -> None:
-    vero.scheduler.start()
-
     async with contextlib.AsyncExitStack() as exit_stack:
         db = exit_stack.enter_context(DB(data_dir=vero.cli_args.data_dir))
         db.run_migrations()
