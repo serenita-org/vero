@@ -45,6 +45,7 @@ async def test_update_duties(
     indirect=True,
 )
 async def test_gloas_proposal_with_builders(
+    caplog: pytest.LogCaptureFixture,
     block_proposal_service: BlockProposalService,
     beacon_chain: BeaconChain,
     beacon_node_mocks: list[aiointercept],
@@ -70,7 +71,10 @@ async def test_gloas_proposal_with_builders(
     existing_tasks = vero.task_manager._tasks.copy()
     await block_proposal_service.submit_builder_preferences()
     [submission] = vero.task_manager._tasks - existing_tasks
+    prefs_submitted_message = f"Submitted builder preferences for slot {slot}"
+    assert prefs_submitted_message not in caplog.messages
     await submission
+    assert prefs_submitted_message in caplog.messages
     await block_proposal_service._produce_block(
         slot=slot, duty=duty, randao_reveal=ZERO_SIGNATURE
     )
