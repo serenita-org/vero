@@ -404,13 +404,21 @@ class BlockProposalService(ValidatorDutyService):
                     continue
 
                 self.task_manager.create_task(
-                    self.multi_beacon_node.submit_builder_preferences(
-                        builder_preferences=builder_preferences,
-                        fork=SchemaShared.Fork.GLOAS,
+                    self._submit_builder_preferences_for_slot(
+                        slot=int(duty.slot), builder_preferences=builder_preferences
                     )
                 )
 
-                self.logger.info(f"Submitted builder preferences for slot {duty.slot}")
+    async def _submit_builder_preferences_for_slot(
+        self,
+        slot: int,
+        builder_preferences: list[SchemaBeaconAPI.BuilderPreferencesEntry],
+    ) -> None:
+        await self.multi_beacon_node.submit_builder_preferences(
+            builder_preferences=builder_preferences,
+            fork=SchemaShared.Fork.GLOAS,
+        )
+        self.logger.info(f"Submitted builder preferences for slot {slot}")
 
     async def submit_proposer_preferences(self) -> None:
         # Default to values provided via the CLI arguments unless overridden

@@ -212,3 +212,52 @@ async def test_beacon_node_timeouts(vero: Vero) -> None:
             assert get.call_args.kwargs["timeout"].sock_read == 45
     finally:
         await node.client_session.close()
+
+
+@pytest.mark.parametrize("status", [200, 202, 201])
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/eth/v2/beacon/blocks",
+        "/eth/v2/beacon/blinded_blocks",
+        "/eth/v1/beacon/execution_payload_envelopes",
+    ],
+)
+async def test_publish_status(
+    status: int,
+    endpoint: str,
+    vero: Vero,
+    beacon_node_mocks: list[aiointercept],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    server = beacon_node_mocks[0]
+    server.post(f"{server.server_url}{endpoint}", status=status, body=b"")
+    node = BeaconNode(base_url=server.server_url, vero=vero)
+    try:
+        if endpoint.endswith("/blocks"):
+            await node.publish_block_v2(
+                SchemaShared.Fork.FULU, b"{}", None, ContentType.JSON
+            )
+        elif endpoint.endswith("/blinded_blocks"):
+            await node.publish_blinded_block_v2(
+                SchemaShared.Fork.FULU, b"{}", ContentType.JSON
+            )
+        else:
+            await node.publish_execution_payload_envelope(
+                b"{}", SchemaShared.Fork.GLOAS, ContentType.JSON
+            )
+    finally:
+        await node.client_session.close()
+
+    warnings = [
+        r.message
+        for r in caplog.records
+        if r.levelname == "WARNING" and endpoint in r.message
+    ]
+    if status == 200:
+        assert not warnings
+    else:
+        assert len(warnings) == 1
+        assert node.netloc in warnings[0]
+        assert f"HTTP {status}" in warnings[0]
+        assert ("validation failed" in warnings[0]) == (status == 202)

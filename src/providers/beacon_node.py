@@ -835,6 +835,19 @@ class BeaconNode(ApiClient):
                 block, consensus_block_value, execution_payload_value, builder_url
             )
 
+    def _warn_on_publish_status(self, response: ClientResponse) -> None:
+        if response.status == 200:
+            return
+
+        detail = (
+            "Broadcast succeeded but validation failed and the node did not import it"
+            if response.status == 202
+            else "Unexpected publication status"
+        )
+        self.logger.warning(
+            f"{self.netloc} returned HTTP {response.status} for {response.url.path}: {detail}"
+        )
+
     async def publish_block_v2(
         self,
         fork: SchemaShared.Fork,
@@ -855,12 +868,13 @@ class BeaconNode(ApiClient):
                 "server.address": self.netloc,
             },
         ):
-            await self._make_request(
+            _, _, response = await self._make_request(
                 method="POST",
                 endpoint="/eth/v2/beacon/blocks",
                 data=data,
                 headers=headers,
             )
+            self._warn_on_publish_status(response)
 
     async def publish_blinded_block_v2(
         self,
@@ -875,7 +889,7 @@ class BeaconNode(ApiClient):
                 "server.address": self.netloc,
             },
         ):
-            _, _, _ = await self._make_request(
+            _, _, response = await self._make_request(
                 method="POST",
                 endpoint="/eth/v2/beacon/blinded_blocks",
                 data=signed_blinded_beacon_block,
@@ -884,6 +898,7 @@ class BeaconNode(ApiClient):
                     CONTENT_TYPE: content_type.value,
                 },
             )
+            self._warn_on_publish_status(response)
 
     async def get_execution_payload_envelope(
         self,
@@ -959,7 +974,7 @@ class BeaconNode(ApiClient):
                 "server.address": self.netloc,
             },
         ):
-            _, _, _ = await self._make_request(
+            _, _, response = await self._make_request(
                 method="POST",
                 endpoint="/eth/v1/beacon/execution_payload_envelopes",
                 headers={
@@ -969,6 +984,7 @@ class BeaconNode(ApiClient):
                 },
                 data=signed_execution_payload_envelope,
             )
+            self._warn_on_publish_status(response)
 
     async def get_liveness(
         self, epoch: int, validator_indices: list[int]
