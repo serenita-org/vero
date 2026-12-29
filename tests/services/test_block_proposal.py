@@ -444,3 +444,70 @@ async def test_conflicting_proposers_for_slot(
     block_proposal_service.proposer_duties[0] = {1: duties}
     with pytest.raises(RuntimeError, match="Unexpected number of proposer duties"):
         block_proposal_service.duty_for_slot(1)
+
+
+@pytest.mark.parametrize(
+    (
+        "cli_args",
+        "return_self_built_payload",
+        "beacon_node_mocks",
+        "proposal_beacon_node_mocks",
+    ),
+    [
+        pytest.param({}, True, 2, 0, id="stateful"),
+        pytest.param(
+            {"stateless_block_proposal": True}, True, 2, 0, id="stateless-ssz"
+        ),
+        pytest.param(
+            {"stateless_block_proposal": True, "force_json_wire_format": True},
+            True,
+            2,
+            2,
+            id="stateless-json",
+        ),
+        pytest.param({"stateless_block_proposal": True}, False, 2, 0, id="builder"),
+    ],
+    indirect=True,
+)
+async def test_gloas_payload_routing(
+    block_proposal_service: BlockProposalService,
+    beacon_chain: BeaconChain,
+    beacon_node_mocks: list[aiointercept],
+    proposal_beacon_node_mocks: list[aiointercept],
+    random_active_validator: ValidatorIndexPubkey,
+    return_self_built_payload: bool,
+    vero: Vero,
+) -> None:
+    slot = beacon_chain.current_slot + 1
+    duty = SchemaBeaconAPI.ProposerDuty(
+        pubkey=random_active_validator.pubkey,
+        validator_index=str(random_active_validator.index),
+        slot=str(slot),
+    )
+    await block_proposal_service._propose_block(slot, duty)
+    nodes = proposal_beacon_node_mocks or beacon_node_mocks
+    stateless = vero.cli_args.stateless_block_proposal
+    fetches = []
+    publications = []
+    for node in [*beacon_node_mocks, *proposal_beacon_node_mocks]:
+        for (method, url), request in node.ordered_requests:
+            if url.path == f"/eth/v4/validator/blocks/{slot}":
+                assert url.query["include_payload"] == str(stateless).lower()
+            if method == "GET" and "execution_payload_envelopes" in url.path:
+                fetches.append(node)
+            if url.path == "/eth/v1/beacon/execution_payload_envelopes":
+                publications.append(node)
+                if stateless and vero.cli_args.force_json_wire_format:
+                    assert request.captured_body is not None
+                    contents = msgspec.json.decode(request.captured_body)
+                    assert contents["kzg_proofs"] == ["0x" + "ab" * 48]
+                    assert contents["blobs"] == ["0x" + "cd" * 131072]
+    if not return_self_built_payload:
+        assert not fetches
+        assert not publications
+    elif stateless:
+        assert not fetches
+        assert publications == nodes
+    else:
+        assert len(fetches) == 1
+        assert publications == fetches

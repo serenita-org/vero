@@ -762,6 +762,7 @@ class BlockProposalService(ValidatorDutyService):
         beacon_block_root: str,
         beacon_node: BeaconNode,
         block_publication_task: asyncio.Task[None],
+        execution_payload_envelope: ExecutionPayloadEnvelope | None = None,
     ) -> None:
         with self.tracer.start_as_current_span(
             name=f"{self.__class__.__name__}._publish_payload_envelope",
@@ -787,17 +788,22 @@ class BlockProposalService(ValidatorDutyService):
                     )
 
                 self.logger.info("Publishing payload envelope")
-                # Only the beacon node that we got the BeaconBlock
-                # from has its associated execution payload envelope cached.
-                # (Unless running in stateless mode which Vero doesn't
-                # support right now)
-                (
-                    fork,
-                    execution_payload_envelope,
-                ) = await beacon_node.get_execution_payload_envelope(
-                    slot=slot,
-                    beacon_block_root=beacon_block_root,
+                publisher = (
+                    beacon_node
+                    if execution_payload_envelope is None
+                    else self.multi_beacon_node
                 )
+                if execution_payload_envelope is None:
+                    # Only the producing node has the cached blobs.
+                    (
+                        fork,
+                        execution_payload_envelope,
+                    ) = await beacon_node.get_execution_payload_envelope(
+                        slot=slot,
+                        beacon_block_root=beacon_block_root,
+                    )
+                else:
+                    fork = execution_payload_envelope.fork
 
                 signed_execution_payload_envelope = (
                     await self._sign_execution_payload_envelope(
@@ -813,11 +819,7 @@ class BlockProposalService(ValidatorDutyService):
                     encoded = signed_execution_payload_envelope.to_ssz()
                     content_type = ContentType.OCTET_STREAM
 
-                # Publish using the beacon node that produced the envelope,
-                # because it also has cached blob data for that envelope.
-                # We could also retrieve the full envelope-contents
-                # for a stateless flow - not implemented right now.
-                await beacon_node.publish_execution_payload_envelope(
+                await publisher.publish_execution_payload_envelope(
                     signed_execution_payload_envelope=encoded,
                     fork=fork,
                     content_type=content_type,
@@ -870,6 +872,11 @@ class BlockProposalService(ValidatorDutyService):
                 randao_reveal=randao_reveal,
             )
             fork = block_contents_or_blinded_block.fork
+            included_envelope = (
+                block_contents_or_blinded_block.included_envelope()
+                if fork is SchemaShared.Fork.GLOAS
+                else None
+            )
             signature = await self._sign_block(
                 slot=slot,
                 duty=duty,
@@ -900,6 +907,7 @@ class BlockProposalService(ValidatorDutyService):
                             beacon_block_root=block_contents_or_blinded_block.block_hash_tree_root(),
                             beacon_node=beacon_node,
                             block_publication_task=block_publication_task,
+                            execution_payload_envelope=included_envelope,
                         )
                     )
                 )

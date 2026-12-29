@@ -547,6 +547,7 @@ def test_parse_cli_args_full_set() -> None:
         "--metrics-port=4321",
         "--log-level=DEBUG",
         "--ignore-spec-mismatch",
+        "--stateless-block-proposal",
         "--force-json-wire-format",
         "----DANGER----disable-slashing-detection",
     ]
@@ -588,6 +589,7 @@ def test_parse_cli_args_full_set() -> None:
         "metrics_port": 4321,
         "log_level": logging.DEBUG,
         "ignore_spec_mismatch": True,
+        "stateless_block_proposal": True,
         "force_json_wire_format": True,
         "disable_slashing_detection": True,
     }
@@ -654,6 +656,7 @@ def test_parse_cli_args_minimal_set_with_defaults() -> None:
         metrics_port=8000,
         log_level=logging.INFO,
         ignore_spec_mismatch=False,
+        stateless_block_proposal=False,
         force_json_wire_format=False,
         disable_slashing_detection=False,
     )

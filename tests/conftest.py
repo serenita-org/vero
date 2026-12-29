@@ -120,6 +120,7 @@ def cli_args(
         metrics_port=8000,
         log_level=logging.INFO,
         ignore_spec_mismatch=ignore_spec_mismatch,
+        stateless_block_proposal=indirect_params.get("stateless_block_proposal", False),
         force_json_wire_format=force_json_wire_format,
         disable_slashing_detection=False,
     )

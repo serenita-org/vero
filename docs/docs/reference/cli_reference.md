@@ -91,6 +91,15 @@ values (e.g. for upcoming network upgrades).
 
 ___
 
+#### `--stateless-block-proposal`
+
+By default, Vero fetches and publishes a self-built Gloas payload envelope through the beacon node that produced the block.
+Enable this flag to request the envelope, blobs and KZG proofs during block production and publish them through all configured proposal beacon nodes (or all regular beacon nodes if none are configured).
+With multiple nodes, another node can publish the payload even if the producing node goes offline after returning the block.
+Transferring the full contents increases bandwidth usage. Builder bids and pre-Gloas proposals are unaffected.
+
+___
+
 #### `--force-json-wire-format`
 
 Forces Vero to use JSON encoding in Beacon API requests.

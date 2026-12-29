@@ -10,11 +10,12 @@ import msgspec
 import pytest
 from aiohttp.hdrs import ACCEPT, CONTENT_TYPE
 from aiointercept import CallbackResult, aiointercept
-from ssz_z import get_type
+from ssz_z import NativeValue, get_type
 from yarl import URL
 
 from providers import BeaconChain
 from providers._headers import (
+    ETH_BLOB_DATA_INCLUDED,
     ETH_CONSENSUS_BLOCK_VALUE,
     ETH_CONSENSUS_VERSION,
     ETH_EXECUTION_PAYLOAD_BLINDED,
@@ -26,7 +27,7 @@ from schemas import SchemaBeaconAPI
 from schemas.shared import Fork
 from schemas.validator import ValidatorIndexPubkey
 from services.block_proposal import BUILDER_INDEX_SELF_BUILD
-from spec import preset_types
+from spec import BeaconBlock, preset_types
 from spec.base import SpecGloas
 from spec.constants import (
     SYNC_COMMITTEE_SUBNET_COUNT,
@@ -403,15 +404,38 @@ def _mocked_beacon_node_endpoints(
         if re.match("/eth/v4/validator/blocks/.*", url.raw_path):
             slot = int(url.raw_path.split("/")[-1])
             params = url.query
-            if params["include_payload"] == "true":
-                raise NotImplementedError
+            included = params["include_payload"] == "true" and return_self_built_payload
 
             request_headers = kwargs["headers"]
             fork = Fork(request_headers[ETH_CONSENSUS_VERSION])
             builder_index = (
                 BUILDER_INDEX_SELF_BUILD if return_self_built_payload else 123
             )
-            _data = make_block_gloas(slot=slot, builder_index=builder_index)
+            block = make_block_gloas(slot=slot, builder_index=builder_index)
+            if included:
+                envelope = make_execution_payload_envelope_gloas(
+                    beacon_block_root=block.block_hash_tree_root()
+                ).to_obj()
+                envelope["builder_index"] = str(builder_index)
+                envelope["parent_beacon_block_root"] = block.header_dict()[
+                    "parent_root"
+                ]
+                envelope["payload"]["slot_number"] = str(slot)
+                contents = get_type(
+                    "BeaconBlockContents", fork=fork.value, preset=preset_types().preset
+                ).load_json(
+                    msgspec.json.encode(
+                        dict(
+                            block=block.to_obj(),
+                            execution_payload_envelope=envelope,
+                            kzg_proofs=["0x" + "ab" * 48],
+                            blobs=["0x" + "cd" * 131072],
+                        )
+                    )
+                )
+                proposal: NativeValue | BeaconBlock = contents
+            else:
+                proposal = block
 
             # Not correct parsing but sufficient for our purposes
             response_content_type = (
@@ -425,19 +449,19 @@ def _mocked_beacon_node_endpoints(
             headers = {
                 CONTENT_TYPE: response_content_type.value,
                 ETH_CONSENSUS_VERSION: fork.value,
-                ETH_EXECUTION_PAYLOAD_INCLUDED: "false",
+                ETH_EXECUTION_PAYLOAD_INCLUDED: str(included).lower(),
                 ETH_EXECUTION_PAYLOAD_VALUE: str(exec_payload_value),
                 ETH_CONSENSUS_BLOCK_VALUE: str(consensus_block_value),
             }
 
             if response_content_type == ContentType.OCTET_STREAM:
-                return CallbackResult(body=_data.to_ssz(), headers=headers)
+                return CallbackResult(body=proposal.to_ssz(), headers=headers)
 
             return CallbackResult(
                 body=_data_response(
-                    _data.to_json(),
+                    proposal.to_json(),
                     version=fork,
-                    execution_payload_included=False,
+                    execution_payload_included=included,
                     execution_payload_value=str(exec_payload_value),
                     consensus_block_value=str(consensus_block_value),
                 ),
@@ -470,7 +494,9 @@ def _mocked_beacon_node_endpoints(
         if re.match("/eth/v1/beacon/execution_payload_envelopes", url.raw_path):
             headers = kwargs["headers"]
             signed_envelope_type = get_type(
-                "SignedExecutionPayloadEnvelope",
+                "SignedExecutionPayloadEnvelopeContents"
+                if headers[ETH_BLOB_DATA_INCLUDED] == "true"
+                else "SignedExecutionPayloadEnvelope",
                 fork="gloas",
                 preset=preset_types().preset,
             )

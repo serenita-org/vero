@@ -56,6 +56,7 @@ class CLIArgs(msgspec.Struct, kw_only=True):
     metrics_port: int
     log_level: int
     ignore_spec_mismatch: bool
+    stateless_block_proposal: bool
     force_json_wire_format: bool
     disable_slashing_detection: bool
 
@@ -325,6 +326,11 @@ def get_parser() -> argparse.ArgumentParser:
         This flag can be used when a beacon node does not yet support new spec
         values (e.g. for upcoming network upgrades).
         """,
+    )
+    parser.add_argument(
+        "--stateless-block-proposal",
+        action="store_true",
+        help="Request full Gloas block contents so other beacon nodes can publish self-built payloads if the producing node goes offline. This increases bandwidth usage.",
     )
     parser.add_argument(
         "--force-json-wire-format",

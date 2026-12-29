@@ -400,6 +400,14 @@ class MultiBeaconNode:
             **kwargs,
         )
 
+    async def publish_execution_payload_envelope(self, **kwargs: Any) -> None:
+        await self._get_all_beacon_node_responses(
+            func_name="publish_execution_payload_envelope",
+            beacon_nodes=self.beacon_nodes_proposal or self.initialized_beacon_nodes,
+            blob_data_included=True,
+            **kwargs,
+        )
+
     async def publish_blinded_block_v2(self, **kwargs: Any) -> None:
         if self.beacon_nodes_proposal:
             kwargs["beacon_nodes"] = self.beacon_nodes_proposal

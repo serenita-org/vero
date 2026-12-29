@@ -1,5 +1,6 @@
 """Vero's consensus values, encoded and hashed by Lodestar-Z."""
 
+import struct
 from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import cached_property
@@ -7,7 +8,7 @@ from typing import Any, cast
 
 import msgspec
 from ssz_z import NativeValue, SSZType, get_type
-from ssz_z.beacon_api import BlockValue
+from ssz_z.beacon_api import BlockValue, GloasProposal
 
 from schemas.shared import Fork
 
@@ -152,7 +153,34 @@ class SyncCommitteeContribution(SSZObject):
 class BeaconBlock(SSZObject):
     @cached_property
     def _block_value(self) -> BlockValue:
+        if self.fork is Fork.GLOAS:
+            return GloasProposal(self._data).block
         return BlockValue(self._data)
+
+    def included_envelope(self) -> "ExecutionPayloadEnvelope | None":
+        proposal = GloasProposal(self._data)
+        if not proposal.payload_included:
+            return None
+
+        # Gloas BeaconBlockContents has four variable fields. Slice between
+        # the envelope and proof offsets to keep blobs out of the signer JSON.
+        data = self.to_ssz()
+        start, end = struct.unpack_from("<II", data, 4)
+        codec = get_type(
+            "ExecutionPayloadEnvelope", fork=self.fork.value, preset=self.preset
+        )
+        value = codec.load_ssz(memoryview(data)[start:end])
+        if (
+            not proposal.is_self_build
+            or value.field("beacon_block_root")
+            != self._block_value.block_hash_tree_root()
+            or value.field("parent_beacon_block_root")
+            != self._block_value.value.field("parent_root")
+            or value.field("builder_index") != self.builder_index
+            or value.field("payload.slot_number") != self.slot
+        ):
+            raise ValueError("Included execution payload envelope does not match block")
+        return ExecutionPayloadEnvelope(codec, value, proposal)
 
     @property
     def blinded(self) -> bool:
@@ -178,8 +206,18 @@ class BeaconBlock(SSZObject):
 
 
 class ExecutionPayloadEnvelope(SSZObject):
+    def __init__(
+        self, codec: SSZType, value: NativeValue, proposal: GloasProposal | None = None
+    ) -> None:
+        super().__init__(codec, value)
+        self._proposal = proposal
+
     def sign(self, signature: str | bytes) -> SSZObject:
-        signed = self._data.sign(signature)
+        signed = (
+            self._proposal.sign_payload(signature)
+            if self._proposal
+            else self._data.sign(signature)
+        )
         return SSZObject(signed.codec, signed)
 
 

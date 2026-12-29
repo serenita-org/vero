@@ -113,6 +113,7 @@ class BeaconNode(ApiClient):
             )
         ) / 1_000
         self._ignore_spec_mismatch = vero.cli_args.ignore_spec_mismatch
+        self._stateless_block_proposal = vero.cli_args.stateless_block_proposal
         self._force_json_wire_format = vero.cli_args.force_json_wire_format
 
         self.task_manager = vero.task_manager
@@ -719,8 +720,7 @@ class BeaconNode(ApiClient):
             )
         }
         if is_gloas:
-            # The producing node caches the envelope for a self-built block.
-            params["include_payload"] = "false"
+            params["include_payload"] = str(self._stateless_block_proposal).lower()
             headers[ETH_CONSENSUS_VERSION] = fork.value
         else:
             params["builder_boost_factor"] = builder_boost_factor
@@ -778,11 +778,9 @@ class BeaconNode(ApiClient):
                 payload_included = (
                     resp.headers[ETH_EXECUTION_PAYLOAD_INCLUDED].lower() == "true"
                 )
-                if payload_included:
-                    self.logger.warning(
-                        f"{self.netloc} included an execution payload in a stateful block response"
-                    )
-                block_type = "BeaconBlock"
+                block_type = (
+                    "BeaconBlockContents" if payload_included else "BeaconBlock"
+                )
                 builder_url = resp.headers.get(ETH_BUILDER_URL)
                 payload_metadata = {"execution_payload_included": payload_included}
             else:
@@ -966,6 +964,8 @@ class BeaconNode(ApiClient):
         signed_execution_payload_envelope: bytes,
         fork: SchemaShared.Fork,
         content_type: ContentType,
+        *,
+        blob_data_included: bool = False,
     ) -> None:
         with self.tracer.start_as_current_span(
             name=f"{self.__class__.__name__}.publish_execution_payload_envelope",
@@ -979,7 +979,7 @@ class BeaconNode(ApiClient):
                 endpoint="/eth/v1/beacon/execution_payload_envelopes",
                 headers={
                     ETH_CONSENSUS_VERSION: fork.value,
-                    ETH_BLOB_DATA_INCLUDED: "false",
+                    ETH_BLOB_DATA_INCLUDED: str(blob_data_included).lower(),
                     CONTENT_TYPE: content_type.value,
                 },
                 data=signed_execution_payload_envelope,
