@@ -2,6 +2,34 @@
 
 ___
 
+## v1.5.0 { id="v1.5.0" }
+
+<small>December 29, 2026</small>&nbsp;&nbsp;&nbsp;[:octicons-mark-github-16: GitHub Release](https://github.com/serenita-org/vero/releases/tag/v1.5.0){:target="_blank"}
+
+#### Features
+
+- Add support for the Gloas fork
+- Schedule Glamsterdam on Ethereum mainnet
+- Add support for [EIP-8261](https://eips.ethereum.org/EIPS/eip-8261): use scheduled gas limit defaults after Gloas while honoring explicit operator settings
+- Add `--builder-urls` flag
+- Add `--builder-min-bid` flag
+- Add `--builder-max-execution-payment` flag
+- Add support for auth data overrides in builder URLs
+- Make beacon node and remote signer timeouts configurable
+- Remove support for the Electra fork
+- Use Lodestar-Z for SSZ encoding, decoding, and hash tree roots via `ssz-z-python`
+
+#### Bugfixes
+
+- Fix race condition in duties update logic ([#339](https://github.com/serenita-org/vero/pull/339))
+- Fix voluntary exit signature domain in Keymanager API ([#336](https://github.com/serenita-org/vero/pull/336))
+- Cancel pending produce_attestation_data tasks ([#367](https://github.com/serenita-org/vero/pull/367))
+- Fix IPv4-mapped IPv6 builder auth data formatting across Python versions ([#380](https://github.com/serenita-org/vero/pull/380))
+- Prevent incorrect premature PTC attestations ([#403](https://github.com/serenita-org/vero/pull/403))
+- Fix PTC dependent root at Gloas activation ([#405](https://github.com/serenita-org/vero/pull/405))
+
+___
+
 ## v1.5.0-rc.1 { id="v1.5.0-rc.1" }
 
 <small>December 1, 2026</small>&nbsp;&nbsp;&nbsp;[:octicons-mark-github-16: GitHub Release](https://github.com/serenita-org/vero/releases/tag/v1.5.0-rc.1){:target="_blank"}
