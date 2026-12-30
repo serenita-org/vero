@@ -184,6 +184,7 @@ class EventConsumerService:
         self.logger.debug(f"Subscribing to events from {beacon_node.netloc}")
 
         topics = [
+            "head",
             "head_v2",
             "execution_payload_available",
             "chain_reorg",

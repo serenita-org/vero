@@ -5,7 +5,7 @@ permissions:
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "master", "v1.5.0-nimbus-head-event" ]
     tags: [ v* ]
 
 jobs:
